@@ -278,20 +278,7 @@ export const ideMethods = {
    * Execute 1-click template override via backend controller and open resulting file in IDE
    */
   async triggerTemplateOverride(data, element) {
-    if (
-      this.isOverridingTemplate ||
-      !data?.template ||
-      !this.selectedOverrideTheme
-    ) {
-      return;
-    }
-
-    if (!this.overrideUrl || !this.overrideToken) {
-      this.ideStatusMessage = {
-        type: "error",
-        text: "Override endpoint is not configured.",
-      };
-      this.refreshCurrentBadge(element);
+    if (!this.canTriggerOverride(data, element)) {
       return;
     }
 
@@ -300,49 +287,8 @@ export const ideMethods = {
     this.refreshCurrentBadge(element);
 
     try {
-      const response = await window.fetch(this.overrideUrl, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          "X-Requested-With": "XMLHttpRequest",
-          "X-MageForge-Token": this.overrideToken,
-        },
-        body: JSON.stringify({
-          template: data.template,
-          theme: this.selectedOverrideTheme,
-        }),
-      });
-
-      let payload = null;
-      try {
-        payload = await response.json();
-      } catch {
-        payload = null;
-      }
-
-      if (!response.ok || !payload || payload.success !== true) {
-        const errorMsg =
-          payload?.message ||
-          `Override request failed (HTTP ${response.status}).`;
-        this.ideStatusMessage = {
-          type: "error",
-          text: errorMsg,
-        };
-        return;
-      }
-
-      this.applyOverridePathToElement(element, payload.targetPath);
-
-      this.ideStatusMessage = {
-        type: "success",
-        text: payload.created
-          ? `Override created in ${payload.themeCode} — opening in ${IDE_PRESETS[this.ideSettings.editor]?.label || "IDE"}…`
-          : `Already overridden in ${payload.themeCode} — opening in ${IDE_PRESETS[this.ideSettings.editor]?.label || "IDE"}…`,
-      };
-
-      this.openTemplateInIde(payload.targetPath, element);
+      const payload = await this.sendOverrideRequest(data.template);
+      this.handleOverrideResponse(payload, element);
     } catch (error) {
       this.ideStatusMessage = {
         type: "error",
@@ -352,6 +298,79 @@ export const ideMethods = {
       this.isOverridingTemplate = false;
       this.refreshCurrentBadge(element);
     }
+  },
+
+  /**
+   * Validate preconditions before sending an override request
+   */
+  canTriggerOverride(data, element) {
+    if (
+      this.isOverridingTemplate ||
+      !data?.template ||
+      !this.selectedOverrideTheme
+    ) {
+      return false;
+    }
+
+    if (!this.overrideUrl || !this.overrideToken) {
+      this.ideStatusMessage = {
+        type: "error",
+        text: "Override endpoint is not configured.",
+      };
+      this.refreshCurrentBadge(element);
+      return false;
+    }
+
+    return true;
+  },
+
+  /**
+   * Send POST request to the MageForge Inspector override endpoint
+   */
+  async sendOverrideRequest(template) {
+    const response = await window.fetch(this.overrideUrl, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-Requested-With": "XMLHttpRequest",
+        "X-MageForge-Token": this.overrideToken,
+      },
+      body: JSON.stringify({
+        template,
+        theme: this.selectedOverrideTheme,
+      }),
+    });
+
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || payload?.success !== true) {
+      throw new Error(
+        payload?.message ||
+          `Override request failed (HTTP ${response.status}).`,
+      );
+    }
+
+    return payload;
+  },
+
+  /**
+   * Update local DOM metadata and open the overridden template in IDE
+   */
+  handleOverrideResponse(payload, element) {
+    this.applyOverridePathToElement(element, payload.targetPath);
+
+    const editorLabel = IDE_PRESETS[this.ideSettings.editor]?.label || "IDE";
+    const actionLabel = payload.created
+      ? `Override created in ${payload.themeCode}`
+      : `Already overridden in ${payload.themeCode}`;
+
+    this.ideStatusMessage = {
+      type: "success",
+      text: `${actionLabel} — opening in ${editorLabel}…`,
+    };
+
+    this.openTemplateInIde(payload.targetPath, element);
   },
 
   /**
@@ -425,8 +444,53 @@ export const ideMethods = {
       data.template,
       selectedThemeObj,
     );
+    const editorLabel =
+      IDE_PRESETS[this.ideSettings?.editor]?.label || "PhpStorm";
 
-    // Header row: Title + Status Pill + IDE Gear Button
+    container.appendChild(
+      this.createTemplateHeaderRow(
+        data,
+        element,
+        selectedThemeObj,
+        inSelectedTheme,
+        editorLabel,
+      ),
+    );
+    container.appendChild(this.createCopyableValueSpan(data.template));
+    container.appendChild(
+      this.createTemplateActionsBar(
+        data,
+        element,
+        editableThemes,
+        inSelectedTheme,
+        editorLabel,
+      ),
+    );
+
+    if (this.ideStatusMessage?.text) {
+      const statusBox = document.createElement("div");
+      statusBox.className = `mageforge-ide-status mageforge-ide-status--${this.ideStatusMessage.type}`;
+      statusBox.textContent = this.ideStatusMessage.text;
+      container.appendChild(statusBox);
+    }
+
+    if (this.ideSettingsOpen) {
+      container.appendChild(this.createIdeSettingsPanel(element));
+    }
+
+    return container;
+  },
+
+  /**
+   * Build Template section header row with title, status pill, and IDE settings toggle
+   */
+  createTemplateHeaderRow(
+    data,
+    element,
+    selectedThemeObj,
+    inSelectedTheme,
+    editorLabel,
+  ) {
     const headerRow = document.createElement("div");
     headerRow.className = "mageforge-template-header";
 
@@ -438,28 +502,10 @@ export const ideMethods = {
       "mageforge-info-title mageforge-text-blue mageforge-mb-0";
     titleSpan.textContent = "Template";
     titleGroup.appendChild(titleSpan);
+    titleGroup.appendChild(
+      this.createTemplateStatusPill(data, selectedThemeObj, inSelectedTheme),
+    );
 
-    const statusPill = document.createElement("span");
-    if (inSelectedTheme && selectedThemeObj) {
-      statusPill.className =
-        "mageforge-template-pill mageforge-template-pill--overridden";
-      statusPill.textContent = `Overridden (${selectedThemeObj.code})`;
-    } else if (
-      data.isOverride ||
-      (data.template && data.template.startsWith("app/design/"))
-    ) {
-      statusPill.className =
-        "mageforge-template-pill mageforge-template-pill--theme";
-      statusPill.textContent = "Theme Override";
-    } else {
-      statusPill.className =
-        "mageforge-template-pill mageforge-template-pill--vendor";
-      statusPill.textContent = "Module Default";
-    }
-    titleGroup.appendChild(statusPill);
-
-    const editorLabel =
-      IDE_PRESETS[this.ideSettings?.editor]?.label || "PhpStorm";
     const settingsBtn = document.createElement("button");
     settingsBtn.type = "button";
     settingsBtn.className =
@@ -478,13 +524,45 @@ export const ideMethods = {
 
     headerRow.appendChild(titleGroup);
     headerRow.appendChild(settingsBtn);
-    container.appendChild(headerRow);
 
-    // Click-to-copy template path
-    const valueRow = this.createCopyableValueSpan(data.template);
-    container.appendChild(valueRow);
+    return headerRow;
+  },
 
-    // Action row: Open in IDE + Target Theme Select + Override & Open
+  /**
+   * Build status pill indicating whether the template is a module default or theme override
+   */
+  createTemplateStatusPill(data, selectedThemeObj, inSelectedTheme) {
+    const statusPill = document.createElement("span");
+    const isThemeOverride =
+      data.isOverride || Boolean(data.template?.startsWith("app/design/"));
+
+    if (inSelectedTheme && selectedThemeObj) {
+      statusPill.className =
+        "mageforge-template-pill mageforge-template-pill--overridden";
+      statusPill.textContent = `Overridden (${selectedThemeObj.code})`;
+    } else if (isThemeOverride) {
+      statusPill.className =
+        "mageforge-template-pill mageforge-template-pill--theme";
+      statusPill.textContent = "Theme Override";
+    } else {
+      statusPill.className =
+        "mageforge-template-pill mageforge-template-pill--vendor";
+      statusPill.textContent = "Module Default";
+    }
+
+    return statusPill;
+  },
+
+  /**
+   * Build action bar with Open in IDE button, target theme dropdown, and Override & Open button
+   */
+  createTemplateActionsBar(
+    data,
+    element,
+    editableThemes,
+    inSelectedTheme,
+    editorLabel,
+  ) {
     const actionsBar = document.createElement("div");
     actionsBar.className = "mageforge-template-actions";
     actionsBar.onclick = (e) => e.stopPropagation();
@@ -503,42 +581,84 @@ export const ideMethods = {
     actionsBar.appendChild(openBtn);
 
     if (this.frontendThemes.length > 0) {
-      const themeSelect = document.createElement("select");
-      themeSelect.className = "mageforge-ide-select mageforge-theme-select";
-      themeSelect.title = "Target theme for 1-Click Override";
-      themeSelect.setAttribute("aria-label", "Target theme for override");
-
-      if (editableThemes.length === 0) {
-        const placeholderOpt = document.createElement("option");
-        placeholderOpt.value = "";
-        placeholderOpt.textContent = "No app/design theme";
-        themeSelect.appendChild(placeholderOpt);
-      }
-
-      this.frontendThemes.forEach((theme) => {
-        const opt = document.createElement("option");
-        opt.value = theme.code;
-        const isActive = theme.code === this.activeThemeCode;
-        if (theme.editable) {
-          opt.textContent = isActive ? `${theme.code} (active)` : theme.code;
-          opt.selected = theme.code === this.selectedOverrideTheme;
-        } else {
-          opt.textContent = `${theme.code} (vendor — read-only)`;
-          opt.disabled = true;
-        }
-        themeSelect.appendChild(opt);
-      });
-
-      themeSelect.onchange = (e) => {
-        e.stopPropagation();
-        this.setSelectedOverrideTheme(e.target.value);
-        this.ideStatusMessage = null;
-        this.refreshCurrentBadge(element);
-      };
-
-      actionsBar.appendChild(themeSelect);
+      actionsBar.appendChild(
+        this.createTargetThemeSelect(editableThemes, element),
+      );
     }
 
+    actionsBar.appendChild(
+      this.createOverrideActionButton(
+        data,
+        element,
+        editableThemes,
+        inSelectedTheme,
+        editorLabel,
+      ),
+    );
+
+    return actionsBar;
+  },
+
+  /**
+   * Build dropdown selector for choosing the target override theme
+   */
+  createTargetThemeSelect(editableThemes, element) {
+    const themeSelect = document.createElement("select");
+    themeSelect.className = "mageforge-ide-select mageforge-theme-select";
+    themeSelect.title = "Target theme for 1-Click Override";
+    themeSelect.setAttribute("aria-label", "Target theme for override");
+
+    if (editableThemes.length === 0) {
+      const placeholderOpt = document.createElement("option");
+      placeholderOpt.value = "";
+      placeholderOpt.textContent = "No app/design theme";
+      themeSelect.appendChild(placeholderOpt);
+    }
+
+    this.frontendThemes.forEach((theme) => {
+      themeSelect.appendChild(this.createThemeOptionElement(theme));
+    });
+
+    themeSelect.onchange = (e) => {
+      e.stopPropagation();
+      this.setSelectedOverrideTheme(e.target.value);
+      this.ideStatusMessage = null;
+      this.refreshCurrentBadge(element);
+    };
+
+    return themeSelect;
+  },
+
+  /**
+   * Build a single <option> element for the target theme dropdown
+   */
+  createThemeOptionElement(theme) {
+    const opt = document.createElement("option");
+    opt.value = theme.code;
+
+    if (!theme.editable) {
+      opt.textContent = `${theme.code} (vendor — read-only)`;
+      opt.disabled = true;
+      return opt;
+    }
+
+    const isActive = theme.code === this.activeThemeCode;
+    opt.textContent = isActive ? `${theme.code} (active)` : theme.code;
+    opt.selected = theme.code === this.selectedOverrideTheme;
+
+    return opt;
+  },
+
+  /**
+   * Build the 1-Click Override & Open button reflecting current override state
+   */
+  createOverrideActionButton(
+    data,
+    element,
+    editableThemes,
+    inSelectedTheme,
+    editorLabel,
+  ) {
     const overrideBtn = document.createElement("button");
     overrideBtn.type = "button";
     overrideBtn.className = "mageforge-ide-btn mageforge-ide-btn--override";
@@ -546,43 +666,34 @@ export const ideMethods = {
     if (this.isOverridingTemplate) {
       overrideBtn.disabled = true;
       overrideBtn.textContent = "Overriding…";
-    } else if (editableThemes.length === 0) {
+      return overrideBtn;
+    }
+
+    if (editableThemes.length === 0) {
       overrideBtn.disabled = true;
       overrideBtn.textContent = "Override & Open";
       overrideBtn.title =
         "No editable theme found in app/design/frontend. Vendor themes are read-only.";
-    } else if (inSelectedTheme) {
+      return overrideBtn;
+    }
+
+    if (inSelectedTheme) {
       overrideBtn.disabled = true;
       overrideBtn.classList.add("is-overridden");
       overrideBtn.textContent = "✓ Overridden";
       overrideBtn.title = `Already overridden in ${this.selectedOverrideTheme}`;
-    } else {
-      overrideBtn.textContent = "⚡ Override & Open";
-      overrideBtn.title = `Copy template into ${this.selectedOverrideTheme}, clean caches, and open in ${editorLabel}`;
-      overrideBtn.onclick = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        this.triggerTemplateOverride(data, element);
-      };
+      return overrideBtn;
     }
 
-    actionsBar.appendChild(overrideBtn);
-    container.appendChild(actionsBar);
+    overrideBtn.textContent = "⚡ Override & Open";
+    overrideBtn.title = `Copy template into ${this.selectedOverrideTheme}, clean caches, and open in ${editorLabel}`;
+    overrideBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.triggerTemplateOverride(data, element);
+    };
 
-    // Inline status message (success / warning / error)
-    if (this.ideStatusMessage && this.ideStatusMessage.text) {
-      const statusBox = document.createElement("div");
-      statusBox.className = `mageforge-ide-status mageforge-ide-status--${this.ideStatusMessage.type}`;
-      statusBox.textContent = this.ideStatusMessage.text;
-      container.appendChild(statusBox);
-    }
-
-    // Collapsible IDE & Host Path Settings Panel
-    if (this.ideSettingsOpen) {
-      container.appendChild(this.createIdeSettingsPanel(element));
-    }
-
-    return container;
+    return overrideBtn;
   },
 
   /**
@@ -629,7 +740,46 @@ export const ideMethods = {
     panel.className = "mageforge-ide-settings-panel";
     panel.onclick = (e) => e.stopPropagation();
 
-    // IDE Editor selector
+    const { editorField, editorSelect } = this.createIdeEditorField();
+    const { hostField, hostInput } = this.createIdeHostRootField();
+    const { customField, customInput } = this.createIdeCustomPatternField();
+
+    editorSelect.onchange = () => {
+      customField.style.display =
+        editorSelect.value === "custom" ? "block" : "none";
+    };
+
+    const submitSettings = () => {
+      this.applyIdeSettingsForm(
+        editorSelect.value,
+        hostInput.value,
+        customInput.value,
+        element,
+      );
+    };
+
+    const handleEnterKey = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        submitSettings();
+      }
+    };
+    hostInput.addEventListener("keydown", handleEnterKey);
+    customInput.addEventListener("keydown", handleEnterKey);
+
+    panel.appendChild(editorField);
+    panel.appendChild(hostField);
+    panel.appendChild(customField);
+    panel.appendChild(this.createIdeSettingsButtons(submitSettings, element));
+
+    return panel;
+  },
+
+  /**
+   * Build Editor / IDE select field
+   */
+  createIdeEditorField() {
     const editorField = document.createElement("div");
     editorField.className = "mageforge-ide-field";
 
@@ -649,9 +799,14 @@ export const ideMethods = {
 
     editorField.appendChild(editorLabel);
     editorField.appendChild(editorSelect);
-    panel.appendChild(editorField);
 
-    // Host Magento Root Path input
+    return { editorField, editorSelect };
+  },
+
+  /**
+   * Build Host Magento Root Path input field
+   */
+  createIdeHostRootField() {
     const hostField = document.createElement("div");
     hostField.className = "mageforge-ide-field";
 
@@ -677,9 +832,14 @@ export const ideMethods = {
     hostField.appendChild(hostLabel);
     hostField.appendChild(hostInput);
     hostField.appendChild(hostHint);
-    panel.appendChild(hostField);
 
-    // Custom URL pattern input (shown when Custom URL is selected)
+    return { hostField, hostInput };
+  },
+
+  /**
+   * Build Custom URL Pattern input field
+   */
+  createIdeCustomPatternField() {
     const customField = document.createElement("div");
     customField.className = "mageforge-ide-field";
     customField.style.display =
@@ -698,46 +858,35 @@ export const ideMethods = {
 
     customField.appendChild(customLabel);
     customField.appendChild(customInput);
-    panel.appendChild(customField);
 
-    editorSelect.onchange = () => {
-      customField.style.display =
-        editorSelect.value === "custom" ? "block" : "none";
+    return { customField, customInput };
+  },
+
+  /**
+   * Persist settings form and open pending file if one triggered the dialog
+   */
+  applyIdeSettingsForm(editor, hostRoot, customUrlPattern, element) {
+    this.saveIdeSettings({ editor, hostRoot, customUrlPattern });
+
+    const pendingPath = this.pendingIdeOpenPath;
+    this.pendingIdeOpenPath = null;
+    this.ideSettingsOpen = false;
+    this.ideStatusMessage = {
+      type: "success",
+      text: "IDE settings saved in browser.",
     };
 
-    const submitSettings = () => {
-      this.saveIdeSettings({
-        editor: editorSelect.value,
-        hostRoot: hostInput.value,
-        customUrlPattern: customInput.value,
-      });
+    this.refreshCurrentBadge(element);
 
-      const pendingPath = this.pendingIdeOpenPath;
-      this.pendingIdeOpenPath = null;
-      this.ideSettingsOpen = false;
-      this.ideStatusMessage = {
-        type: "success",
-        text: "IDE settings saved in browser.",
-      };
+    if (pendingPath) {
+      this.openTemplateInIde(pendingPath, element);
+    }
+  },
 
-      this.refreshCurrentBadge(element);
-
-      if (pendingPath) {
-        this.openTemplateInIde(pendingPath, element);
-      }
-    };
-
-    const handleEnterKey = (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        e.stopPropagation();
-        submitSettings();
-      }
-    };
-    hostInput.addEventListener("keydown", handleEnterKey);
-    customInput.addEventListener("keydown", handleEnterKey);
-
-    // Footer buttons: Cancel + Save
+  /**
+   * Build Cancel + Save button row for IDE settings
+   */
+  createIdeSettingsButtons(submitSettings, element) {
     const btnRow = document.createElement("div");
     btnRow.className = "mageforge-ide-settings-actions";
 
@@ -766,8 +915,7 @@ export const ideMethods = {
 
     btnRow.appendChild(cancelBtn);
     btnRow.appendChild(saveBtn);
-    panel.appendChild(btnRow);
 
-    return panel;
+    return btnRow;
   },
 };

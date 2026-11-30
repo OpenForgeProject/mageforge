@@ -106,11 +106,10 @@ export const tabsMethods = {
   renderStructureWithParentData(container, element) {
     // Try to find parent element with block data
     let parent = element.parentElement;
-    let parentBlock = null;
     let maxDepth = 10;
 
     while (parent && maxDepth > 0) {
-      parentBlock = this.findBlockForElement(parent);
+      const parentBlock = this.findBlockForElement(parent);
       if (parentBlock) {
         this.renderInheritedStructure(container, element, parentBlock);
         return;
