@@ -616,6 +616,288 @@
 }
 
 /* ============================================================================
+   Template IDE & 1-Click Override Controls
+   ========================================================================== */
+
+.mageforge-mb-0 {
+  margin-bottom: 0 !important;
+}
+
+.mageforge-template-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.mageforge-template-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mageforge-template-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+}
+
+.mageforge-template-pill--overridden {
+  background: rgba(var(--mageforge-color-green-rgb), 0.15);
+  color: var(--mageforge-color-green);
+  border: 1px solid rgba(var(--mageforge-color-green-rgb), 0.3);
+}
+
+.mageforge-template-pill--theme {
+  background: rgba(var(--mageforge-color-amber-rgb), 0.15);
+  color: var(--mageforge-color-amber);
+  border: 1px solid rgba(var(--mageforge-color-amber-rgb), 0.3);
+}
+
+.mageforge-template-pill--vendor {
+  background: rgba(var(--mageforge-color-slate-400-rgb), 0.15);
+  color: var(--mageforge-color-slate-300);
+  border: 1px solid rgba(var(--mageforge-color-slate-400-rgb), 0.25);
+}
+
+.mageforge-ide-settings-toggle {
+  background: var(--mageforge-surface-glass);
+  border: 1px solid var(--mageforge-border-glass);
+  color: var(--mageforge-color-slate-300);
+  border-radius: 5px;
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.mageforge-ide-settings-toggle:hover,
+.mageforge-ide-settings-toggle.active {
+  background: rgba(var(--mageforge-color-blue-rgb), 0.15);
+  border-color: rgba(var(--mageforge-color-blue-rgb), 0.35);
+  color: var(--mageforge-color-blue);
+}
+
+.mageforge-template-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.mageforge-ide-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.mageforge-ide-btn--open {
+  background: rgba(var(--mageforge-color-blue-rgb), 0.15);
+  border-color: rgba(var(--mageforge-color-blue-rgb), 0.35);
+  color: var(--mageforge-color-blue);
+}
+
+.mageforge-ide-btn--open:hover {
+  background: rgba(var(--mageforge-color-blue-rgb), 0.25);
+  border-color: rgba(var(--mageforge-color-blue-rgb), 0.55);
+}
+
+.mageforge-ide-btn--override {
+  background: linear-gradient(
+    135deg,
+    var(--mageforge-color-blue) 0%,
+    var(--mageforge-color-blue-dark) 100%
+  );
+  color: var(--mageforge-color-white);
+  box-shadow: 0 2px 6px rgba(var(--mageforge-color-blue-rgb), 0.3);
+}
+
+.mageforge-ide-btn--override:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(var(--mageforge-color-blue-rgb), 0.4);
+}
+
+.mageforge-ide-btn--override:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.mageforge-ide-btn--override.is-overridden {
+  background: rgba(var(--mageforge-color-green-rgb), 0.15);
+  border-color: rgba(var(--mageforge-color-green-rgb), 0.35);
+  color: var(--mageforge-color-green);
+  opacity: 1;
+}
+
+.mageforge-ide-btn--save {
+  background: var(--mageforge-color-green);
+  color: var(--mageforge-color-white);
+}
+
+.mageforge-ide-btn--save:hover {
+  background: var(--mageforge-color-green-dark);
+}
+
+.mageforge-ide-btn--ghost {
+  background: var(--mageforge-surface-glass);
+  border-color: var(--mageforge-border-glass);
+  color: var(--mageforge-color-slate-300);
+}
+
+.mageforge-ide-btn--ghost:hover {
+  background: var(--mageforge-surface-glass-hover);
+  color: var(--mageforge-color-slate-100);
+}
+
+.mageforge-ide-select,
+.mageforge-ide-input {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--mageforge-surface-glass);
+  border: 1px solid var(--mageforge-border-glass);
+  color: var(--mageforge-color-slate-100);
+  font-family: inherit;
+  font-size: 11px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.mageforge-ide-select {
+  cursor: pointer;
+  background-color: var(--mageforge-color-slate-900);
+}
+
+.mageforge-inspector[data-theme="light"] .mageforge-ide-select {
+  background-color: var(--mageforge-color-white);
+}
+
+@media (prefers-color-scheme: light) {
+  .mageforge-inspector[data-theme="auto"] .mageforge-ide-select {
+    background-color: var(--mageforge-color-white);
+  }
+}
+
+.mageforge-theme-select {
+  flex: 1 1 130px;
+  min-width: 120px;
+  max-width: 210px;
+}
+
+.mageforge-ide-input {
+  width: 100%;
+  font-family: var(--mageforge-font-mono);
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.mageforge-ide-select:focus,
+.mageforge-ide-input:focus {
+  border-color: var(--mageforge-color-blue);
+}
+
+.mageforge-ide-status {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.mageforge-ide-status--success {
+  background: rgba(var(--mageforge-color-green-rgb), 0.12);
+  border: 1px solid rgba(var(--mageforge-color-green-rgb), 0.3);
+  color: var(--mageforge-color-green);
+}
+
+.mageforge-ide-status--warning {
+  background: rgba(var(--mageforge-color-amber-rgb), 0.12);
+  border: 1px solid rgba(var(--mageforge-color-amber-rgb), 0.35);
+  color: var(--mageforge-color-amber);
+}
+
+.mageforge-ide-status--error {
+  background: rgba(var(--mageforge-color-red-rgb), 0.12);
+  border: 1px solid rgba(var(--mageforge-color-red-rgb), 0.35);
+  color: var(--mageforge-color-red-light);
+}
+
+.mageforge-inspector[data-theme="light"] .mageforge-ide-status--error {
+  color: var(--mageforge-color-red);
+}
+
+@media (prefers-color-scheme: light) {
+  .mageforge-inspector[data-theme="auto"] .mageforge-ide-status--error {
+    color: var(--mageforge-color-red);
+  }
+}
+
+.mageforge-ide-settings-panel {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--mageforge-surface-glass);
+  border: 1px solid var(--mageforge-border-color);
+  cursor: default;
+}
+
+.mageforge-ide-field {
+  margin-bottom: 8px;
+}
+
+.mageforge-ide-field .mageforge-ide-select {
+  width: 100%;
+}
+
+.mageforge-ide-label {
+  display: block;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--mageforge-color-slate-300);
+  margin-bottom: 4px;
+}
+
+.mageforge-ide-hint {
+  margin-top: 4px;
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--mageforge-color-slate-400);
+  word-break: break-all;
+}
+
+.mageforge-ide-settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+/* ============================================================================
    Alerts & Notifications
    ========================================================================== */
 .mageforge-inheritance-note,

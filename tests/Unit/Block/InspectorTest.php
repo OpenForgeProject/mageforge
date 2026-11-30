@@ -5,11 +5,19 @@ declare(strict_types=1);
 namespace OpenForgeProject\MageForge\Test\Unit\Block;
 
 use Magento\Framework\App\Config\ScopeConfigInterface;
+use Magento\Framework\App\Filesystem\DirectoryList;
 use Magento\Framework\App\State;
+use Magento\Framework\Component\ComponentRegistrar;
+use Magento\Framework\Component\ComponentRegistrarInterface;
+use Magento\Framework\UrlInterface;
+use Magento\Framework\View\DesignInterface;
 use Magento\Framework\View\Element\Template\Context;
 use OpenForgeProject\MageForge\Block\Inspector;
 use OpenForgeProject\MageForge\Model\Config\Inspector as InspectorConfig;
+use OpenForgeProject\MageForge\Model\ThemeList;
 use OpenForgeProject\MageForge\Service\DeveloperAccessChecker;
+use OpenForgeProject\MageForge\Service\Inspector\OverrideTokenManager;
+use OpenForgeProject\MageForge\Test\Unit\Service\TemplateOverride\FakeTheme;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 
@@ -32,6 +40,26 @@ class InspectorTest extends TestCase
      */
     private $developerAccessChecker;
     /**
+     * @var OverrideTokenManager&Stub
+     */
+    private Stub $overrideTokenManager;
+    /**
+     * @var ThemeList&Stub
+     */
+    private Stub $themeList;
+    /**
+     * @var ComponentRegistrarInterface&Stub
+     */
+    private Stub $componentRegistrar;
+    /**
+     * @var DirectoryList&Stub
+     */
+    private Stub $directoryList;
+    /**
+     * @var DesignInterface&Stub
+     */
+    private Stub $design;
+    /**
      * @var Inspector
      */
     private Inspector $block;
@@ -42,17 +70,34 @@ class InspectorTest extends TestCase
         $this->state = $this->createStub(State::class);
         $this->scopeConfig = $this->createStub(ScopeConfigInterface::class);
         $this->developerAccessChecker = $this->createStub(DeveloperAccessChecker::class);
+        $this->overrideTokenManager = $this->createStub(OverrideTokenManager::class);
+        $this->themeList = $this->createStub(ThemeList::class);
+        $this->componentRegistrar = $this->createStub(ComponentRegistrarInterface::class);
+        $this->directoryList = $this->createStub(DirectoryList::class);
+        $this->design = $this->createStub(DesignInterface::class);
 
         $this->block = $this->createBlock();
     }
 
-    private function createBlock(?ScopeConfigInterface $scopeConfig = null): Inspector
-    {
+    private function createBlock(
+        ?Context $context = null,
+        ?ScopeConfigInterface $scopeConfig = null,
+        ?OverrideTokenManager $overrideTokenManager = null,
+        ?ThemeList $themeList = null,
+        ?ComponentRegistrarInterface $componentRegistrar = null,
+        ?DirectoryList $directoryList = null,
+        ?DesignInterface $design = null,
+    ): Inspector {
         return new Inspector(
-            $this->context,
+            $context ?? $this->context,
             $this->state,
             $scopeConfig ?? $this->scopeConfig,
             $this->developerAccessChecker,
+            $overrideTokenManager ?? $this->overrideTokenManager,
+            $themeList ?? $this->themeList,
+            $componentRegistrar ?? $this->componentRegistrar,
+            $directoryList ?? $this->directoryList,
+            $design ?? $this->design,
         );
     }
 
@@ -213,5 +258,84 @@ class InspectorTest extends TestCase
         $this->scopeConfig->method('getValue')->willReturn(null);
 
         $this->assertSame(InspectorConfig::DEFAULT_INSPECTOR_SHORTCUT, $this->block->getInspectorShortcut());
+    }
+
+    public function testGetOverrideUrlBuildsFrontendRouteUrl(): void
+    {
+        $urlBuilder = $this->createMock(UrlInterface::class);
+        $urlBuilder->expects($this->once())
+            ->method('getUrl')
+            ->with('mageforge/inspector/override', [])
+            ->willReturn('https://shop.ddev.site/mageforge/inspector/override/');
+
+        $context = $this->createStub(Context::class);
+        $context->method('getUrlBuilder')->willReturn($urlBuilder);
+
+        $this->assertSame(
+            'https://shop.ddev.site/mageforge/inspector/override/',
+            $this->createBlock(context: $context)->getOverrideUrl(),
+        );
+    }
+
+    public function testGetOverrideTokenDelegatesToTokenManager(): void
+    {
+        $tokenManager = $this->createMock(OverrideTokenManager::class);
+        $tokenManager->expects($this->once())
+            ->method('generate')
+            ->willReturn('hmac-token-123');
+
+        $this->assertSame(
+            'hmac-token-123',
+            $this->createBlock(overrideTokenManager: $tokenManager)->getOverrideToken(),
+        );
+    }
+
+    public function testGetMagentoRootNormalizesSlashesAndTrailingSeparator(): void
+    {
+        $directoryList = $this->createStub(DirectoryList::class);
+        $directoryList->method('getRoot')->willReturn('C:\\projects\\magento\\');
+
+        $this->assertSame('C:/projects/magento', $this->createBlock(directoryList: $directoryList)->getMagentoRoot());
+    }
+
+    public function testGetActiveThemeCodeReturnsDesignThemeCode(): void
+    {
+        $design = $this->createStub(DesignInterface::class);
+        $design->method('getDesignTheme')->willReturn(new FakeTheme('Vendor/custom'));
+
+        $this->assertSame('Vendor/custom', $this->createBlock(design: $design)->getActiveThemeCode());
+    }
+
+    public function testGetFrontendThemesJsonSortsEditableThemesBeforeVendorThemesAndSkipsAdminhtml(): void
+    {
+        $directoryList = $this->createStub(DirectoryList::class);
+        $directoryList->method('getRoot')->willReturn('/var/www/html');
+
+        $themeList = $this->createStub(ThemeList::class);
+        $themeList->method('getAllThemes')->willReturn([
+            new FakeTheme('Magento/luma', 'frontend'),
+            new FakeTheme('Magento/backend', 'adminhtml'),
+            new FakeTheme('Zurich/shop', 'frontend'),
+            new FakeTheme('Acme/base', 'frontend'),
+        ]);
+
+        $componentRegistrar = $this->createStub(ComponentRegistrarInterface::class);
+        $componentRegistrar->method('getPath')->willReturnMap([
+            [ComponentRegistrar::THEME, 'frontend/Magento/luma', '/var/www/html/vendor/magento/theme-frontend-luma'],
+            [ComponentRegistrar::THEME, 'frontend/Zurich/shop', '/var/www/html/app/design/frontend/Zurich/shop'],
+            [ComponentRegistrar::THEME, 'frontend/Acme/base', '/var/www/html/app/design/frontend/Acme/base'],
+        ]);
+
+        $json = $this->createBlock(
+            themeList: $themeList,
+            componentRegistrar: $componentRegistrar,
+            directoryList: $directoryList,
+        )->getFrontendThemesJson();
+
+        $this->assertSame([
+            ['code' => 'Acme/base', 'path' => 'app/design/frontend/Acme/base', 'editable' => true],
+            ['code' => 'Zurich/shop', 'path' => 'app/design/frontend/Zurich/shop', 'editable' => true],
+            ['code' => 'Magento/luma', 'path' => 'vendor/magento/theme-frontend-luma', 'editable' => false],
+        ], json_decode($json, true, 512, JSON_THROW_ON_ERROR));
     }
 }

@@ -97,7 +97,7 @@ export const tabsMethods = {
       return;
     }
 
-    this.renderStructureSections(data, container);
+    this.renderStructureSections(data, container, element);
   },
 
   /**
@@ -155,7 +155,7 @@ export const tabsMethods = {
         `;
     container.appendChild(inheritanceNote);
 
-    this.renderStructureSections(parentData, container);
+    this.renderStructureSections(parentData, container, element);
   },
 
   /**
@@ -176,11 +176,15 @@ export const tabsMethods = {
   /**
    * Render structure sections (template, block, module, etc.)
    */
-  renderStructureSections(data, container) {
-    // Template section
-    container.appendChild(
-      this.createInfoSection("Template", data.template, "#60a5fa"),
-    );
+  renderStructureSections(data, container, element) {
+    // Template section with Open in IDE & 1-Click Override controls
+    if (data.template && typeof this.createTemplateSection === "function") {
+      container.appendChild(this.createTemplateSection(data, element));
+    } else {
+      container.appendChild(
+        this.createInfoSection("Template", data.template, "#60a5fa"),
+      );
+    }
 
     // Block section
     container.appendChild(

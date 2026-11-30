@@ -51,6 +51,9 @@ export const pickerMethods = {
   closeInspector() {
     this.isOpen = false;
     this.isPinned = false;
+    this.ideSettingsOpen = false;
+    this.ideStatusMessage = null;
+    this.pendingIdeOpenPath = null;
     this.removeDraggable();
     this.deactivatePicker();
     this.hideHighlight();
@@ -209,6 +212,9 @@ export const pickerMethods = {
    */
   unpinBadge() {
     this.isPinned = false;
+    this.ideSettingsOpen = false;
+    this.ideStatusMessage = null;
+    this.pendingIdeOpenPath = null;
     this.removeDraggable();
     this.hideHighlight();
     this.selectedElement = null;
