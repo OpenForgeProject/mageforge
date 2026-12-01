@@ -56,7 +56,7 @@ class HostPathDetector
         $magentoRoot = $this->normalizePath($this->directoryList->getRoot());
         $explicitHostRoot = $this->normalizePath($envHostRoot ?? $this->readEnvironmentVariable('MAGEFORGE_HOST_ROOT'));
 
-        $bindMounts = $this->parseDdevMounts($ddevComposePath, $ddevAppRoot);
+        $bindMounts = $this->parseDdevMounts($ddevComposePath, $magentoRoot, $ddevAppRoot);
         if ($bindMounts === []) {
             return [
                 'hostRoot' => $explicitHostRoot,
@@ -84,10 +84,11 @@ class HostPathDetector
      * Parse bind mounts and DDEV approot fallback from `.ddev-docker-compose-full.yaml`.
      *
      * @param string $composePath
+     * @param string $magentoRoot
      * @param string|null $ddevAppRoot
      * @return array<string, string> Container target => Host source
      */
-    private function parseDdevMounts(string $composePath, ?string $ddevAppRoot): array
+    private function parseDdevMounts(string $composePath, string $magentoRoot, ?string $ddevAppRoot): array
     {
         try {
             if (!$this->fileDriver->isExists($composePath) || !$this->fileDriver->isReadable($composePath)) {
@@ -104,7 +105,7 @@ class HostPathDetector
         }
 
         $webSection = $this->extractWebServiceSection($content);
-        [$mounts, $namedVolumeTarget] = $this->extractVolumeEntries($webSection);
+        [$mounts, $namedVolumeTarget] = $this->extractVolumeEntries($webSection, $magentoRoot);
         $approotHost = $this->extractDdevApprootLabel($webSection);
         if ($approotHost === '') {
             $approotHost = $this->extractDdevApprootLabel($content);
@@ -113,7 +114,9 @@ class HostPathDetector
         if ($approotHost !== '') {
             $fallbackRoot = $namedVolumeTarget !== '' ? $namedVolumeTarget : '/var/www/html';
             $appRootContainer = $this->normalizePath($ddevAppRoot ?? $fallbackRoot);
-            $canAddApproot = $appRootContainer !== '' && $this->isAppContainerTarget($appRootContainer);
+            $canAddApproot =
+                $this->isAppContainerTarget($appRootContainer)
+                && $this->containsMagentoRoot($appRootContainer, $magentoRoot);
             if ($canAddApproot && !isset($mounts[$appRootContainer])) {
                 $mounts[$appRootContainer] = $approotHost;
             }
@@ -181,12 +184,13 @@ class HostPathDetector
     }
 
     /**
-     * Extract `type: bind` mount pairs and the first named application volume target (for Mutagen).
+     * Extract `type: bind` mount pairs and the most specific named volume target containing Magento's root.
      *
      * @param string $yamlSection
+     * @param string $magentoRoot
      * @return array{0: array<string, string>, 1: string}
      */
-    private function extractVolumeEntries(string $yamlSection): array
+    private function extractVolumeEntries(string $yamlSection, string $magentoRoot): array
     {
         $lines = preg_split('/\R/', $yamlSection) ?: [];
         $mounts = [];
@@ -200,7 +204,7 @@ class HostPathDetector
         foreach ($lines as $line) {
             $m = null;
             if (preg_match('/^(\s*)-\s+type:\s*(.+)$/', $line, $m) === 1) {
-                $this->recordVolumeItem($mounts, $namedVolumeTarget, $itemType, $itemSource, $itemTarget);
+                $this->recordVolumeItem($mounts, $namedVolumeTarget, $itemType, $itemSource, $itemTarget, $magentoRoot);
                 $inVolumeItem = true;
                 $itemIndent = strlen($m[1]);
                 $itemType = $this->unquoteYamlScalar($m[2]);
@@ -217,7 +221,7 @@ class HostPathDetector
             preg_match('/^(\s*)/', $line, $indentMatch);
             $currentIndent = strlen($indentMatch[1] ?? '');
             if ($currentIndent <= $itemIndent) {
-                $this->recordVolumeItem($mounts, $namedVolumeTarget, $itemType, $itemSource, $itemTarget);
+                $this->recordVolumeItem($mounts, $namedVolumeTarget, $itemType, $itemSource, $itemTarget, $magentoRoot);
                 $inVolumeItem = false;
                 $itemType = '';
                 $itemSource = '';
@@ -233,20 +237,21 @@ class HostPathDetector
         }
 
         if ($inVolumeItem) {
-            $this->recordVolumeItem($mounts, $namedVolumeTarget, $itemType, $itemSource, $itemTarget);
+            $this->recordVolumeItem($mounts, $namedVolumeTarget, $itemType, $itemSource, $itemTarget, $magentoRoot);
         }
 
         return [$mounts, $namedVolumeTarget];
     }
 
     /**
-     * Record a parsed volume item as either an app bind mount or a Mutagen named volume root.
+     * Record a parsed volume item as either an app bind mount or a Mutagen volume containing Magento's root.
      *
      * @param array $mounts
      * @param string $namedVolumeTarget
      * @param string $type
      * @param string $source
      * @param string $target
+     * @param string $magentoRoot
      * @phpstan-param array<string, string> $mounts
      * @phpstan-param-out array<string, string> $mounts
      * @return void
@@ -257,6 +262,7 @@ class HostPathDetector
         string $type,
         string $source,
         string $target,
+        string $magentoRoot,
     ): void {
         if ($target === '' || !$this->isAppContainerTarget($target)) {
             return;
@@ -267,9 +273,26 @@ class HostPathDetector
             return;
         }
 
-        if ($type === 'volume' && $namedVolumeTarget === '') {
+        $isCandidateVolume = $type === 'volume' && $this->containsMagentoRoot($target, $magentoRoot);
+        if ($isCandidateVolume && strlen($target) > strlen($namedVolumeTarget)) {
             $namedVolumeTarget = $target;
         }
+    }
+
+    /**
+     * Check whether the container mount target equals or contains Magento's root path.
+     *
+     * @param string $containerTarget
+     * @param string $magentoRoot
+     * @return bool
+     */
+    private function containsMagentoRoot(string $containerTarget, string $magentoRoot): bool
+    {
+        if ($containerTarget === '' || $magentoRoot === '') {
+            return false;
+        }
+
+        return $magentoRoot === $containerTarget || str_starts_with($magentoRoot, $containerTarget . '/');
     }
 
     /**

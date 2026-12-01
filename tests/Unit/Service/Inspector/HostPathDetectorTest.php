@@ -65,15 +65,15 @@ class HostPathDetectorTest extends TestCase
                     target: /var/www/html/magento/mageforge-source/magento
             YAML;
 
-        $this->fileDriver->method('isExists')->willReturn(true);
-        $this->fileDriver->method('isReadable')->willReturn(true);
-        $this->fileDriver->method('fileGetContents')->willReturn($yaml);
+        $fileDriver = $this->createMock(File::class);
+        $fileDriver->expects($this->once())
+            ->method('isExists')
+            ->with(HostPathDetector::DEFAULT_DDEV_COMPOSE_PATH)
+            ->willReturn(true);
+        $fileDriver->method('isReadable')->willReturn(true);
+        $fileDriver->method('fileGetContents')->willReturn($yaml);
 
-        $result = $this->createDetector()->detect(
-            ddevComposePath: '/mnt/ddev_config/.ddev-docker-compose-full.yaml',
-            envHostRoot: '',
-            ddevAppRoot: '/var/www/html',
-        );
+        $result = $this->createDetector(fileDriver: $fileDriver)->detect();
 
         $this->assertSame('/Users/melle/projects/Github/mageforge/magento', $result['hostRoot']);
         $this->assertSame(
@@ -82,7 +82,7 @@ class HostPathDetectorTest extends TestCase
         );
     }
 
-    public function testDetectsMutagenHostRootWithSubdirectoryAndIgnoresOtherServices(): void
+    public function testDetectsMutagenHostRootWithSubdirectoryAndIgnoresShadowAndOtherServiceVolumes(): void
     {
         $this->directoryList->method('getRoot')->willReturn('/var/www/html/magento');
 
@@ -92,6 +92,8 @@ class HostPathDetectorTest extends TestCase
                 labels:
                   com.ddev.approot: "/Users/dev/mutagen-shop"
                 volumes:
+                  - type: volume
+                    target: /var/www/html/magento/mageforge-source/magento
                   - type: volume
                     source: project_mutagen
                     target: /var/www/html
@@ -109,10 +111,7 @@ class HostPathDetectorTest extends TestCase
         $this->fileDriver->method('isReadable')->willReturn(true);
         $this->fileDriver->method('fileGetContents')->willReturn($yaml);
 
-        $result = $this->createDetector()->detect(
-            ddevComposePath: '/mnt/ddev_config/.ddev-docker-compose-full.yaml',
-            envHostRoot: '',
-        );
+        $result = $this->createDetector()->detect();
 
         $this->assertSame('/Users/dev/mutagen-shop/magento', $result['hostRoot']);
         $this->assertSame('', $result['externalMappings']);
