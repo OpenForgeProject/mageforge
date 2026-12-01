@@ -6,6 +6,26 @@ All notable changes to this project will be documented in this file.
 
 ## Latest Release
 
+## [0.32.0](https://github.com/OpenForgeProject/mageforge/compare/0.31.1...0.32.0) (2026-12-01)
+
+
+### Added
+
+* **inspector:** add 1-click template override and open in IDE ([#303](https://github.com/OpenForgeProject/mageforge/issues/303)) ([cad7e18](https://github.com/OpenForgeProject/mageforge/commit/cad7e1859dc2726b01bac1b5c730ca37a5749f03))
+* **inspector:** modernize toolbar and inspector UX and improve performance metrics ([#304](https://github.com/OpenForgeProject/mageforge/issues/304)) ([11a8191](https://github.com/OpenForgeProject/mageforge/commit/11a81917b0f3cf83838e5bec121f4592de243f66))
+* **theme:** show Hyvä version in build summary ([#301](https://github.com/OpenForgeProject/mageforge/issues/301)) ([30aa0d1](https://github.com/OpenForgeProject/mageforge/commit/30aa0d1ff41953a473dce2a18eb2b2572c6d56ca))
+
+
+### Fixed
+
+* **inspector:** preserve strict CSP compatibility on Hyvä Checkout ([#305](https://github.com/OpenForgeProject/mageforge/issues/305)) ([cb615a4](https://github.com/OpenForgeProject/mageforge/commit/cb615a49fe42c1fee376db68a9a44f478a0d17fb))
+
+
+### Maintenance
+
+* bump peter-evans/create-pull-request ([#298](https://github.com/OpenForgeProject/mageforge/issues/298)) ([46d9bc9](https://github.com/OpenForgeProject/mageforge/commit/46d9bc94a615e7471d24824f3f97ee6fb03bb255))
+* update magento/magento-coding-standard requirement from ^41 to ^42 ([#300](https://github.com/OpenForgeProject/mageforge/issues/300)) ([f51773b](https://github.com/OpenForgeProject/mageforge/commit/f51773b82fe6dfe788239c9b96de7d67dfe69f20))
+
 ## [0.31.1](https://github.com/OpenForgeProject/mageforge/compare/0.31.0...0.31.1) (2026-11-13)
 
 
