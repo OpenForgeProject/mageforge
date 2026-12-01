@@ -21,7 +21,11 @@ function isMageForgeUrl(url) {
 }
 
 function isMageForgeNode(node) {
-  if (!node || typeof node.closest !== "function") return false;
+  if (!node) return false;
+  const cls =
+    typeof node.getAttribute === "function" ? node.getAttribute("class") : "";
+  if (cls && cls.includes("mageforge-")) return true;
+  if (typeof node.closest !== "function") return false;
   return Boolean(
     node.closest(
       ".mageforge-toolbar, .mageforge-inspector, .mageforge-inspector-hover-hud, .mageforge-tab-order-overlay",
@@ -64,6 +68,33 @@ function classifyResourceKind(resource) {
   if (initType === "script" || lower.includes(".js")) return "JS";
   if (/\.(woff2?|ttf|otf)(\?|$)/.test(lower)) return "FONT";
   return initType.toUpperCase();
+}
+
+function resolveBlockingDomHint(url, kind) {
+  if (typeof document === "undefined" || !url) return null;
+  if (kind === "CSS") {
+    const link = [...document.querySelectorAll('link[rel="stylesheet"]')].find(
+      (el) => el.href === url,
+    );
+    if (!link) return null;
+    return {
+      location: link.closest("head") ? "<head>" : "<body>",
+      media: link.getAttribute("media") || "all",
+      missingDefer: false,
+    };
+  }
+  if (kind === "JS") {
+    const script = [...document.querySelectorAll("script[src]")].find(
+      (el) => el.src === url,
+    );
+    if (!script) return null;
+    return {
+      location: script.closest("head") ? "<head>" : "<body>",
+      media: "",
+      missingDefer: !script.defer && !script.async && script.type !== "module",
+    };
+  }
+  return null;
 }
 
 function classifyAjaxKind(url) {
@@ -135,6 +166,74 @@ function spanMs(endVal, startVal) {
   return Math.max(0, Math.round((endVal || 0) - (startVal || 0)));
 }
 
+function roundTimingMs(val) {
+  return Math.max(0, Math.round(val || 0));
+}
+
+function mapRenderBlockingEntry(r) {
+  const startTime = roundTimingMs(r.startTime);
+  const duration = roundTimingMs(r.duration);
+  const kind = classifyResourceKind(r);
+  return {
+    url: r.name,
+    shortUrl: shortenResourceUrl(r.name),
+    kind,
+    duration,
+    transferSize: r.transferSize || r.encodedBodySize || 0,
+    decodedBodySize: r.decodedBodySize || 0,
+    protocol: r.nextHopProtocol || "",
+    waitMs: spanMs(r.responseStart, r.requestStart),
+    downloadMs: spanMs(r.responseEnd, r.responseStart),
+    startTime,
+    endTime:
+      r.responseEnd > 0 ? roundTimingMs(r.responseEnd) : startTime + duration,
+    domHint: resolveBlockingDomHint(r.name, kind),
+  };
+}
+
+function extractLcpResourceMeta(res) {
+  if (!res) {
+    return {
+      resourceTransferSize: 0,
+      resourceDecodedSize: 0,
+      resourceProtocol: "",
+    };
+  }
+  return {
+    resourceTransferSize: res.transferSize || res.encodedBodySize || 0,
+    resourceDecodedSize: res.decodedBodySize || 0,
+    resourceProtocol: res.nextHopProtocol || "",
+  };
+}
+
+function extractLcpDomMeta(el) {
+  if (!el) {
+    return { isLazyImg: false, fetchPriority: "", tagName: "", decoding: "" };
+  }
+  const isLazyImg =
+    el.tagName === "IMG" &&
+    (el.loading === "lazy" || el.getAttribute("loading") === "lazy");
+  return {
+    isLazyImg,
+    fetchPriority: el.getAttribute?.("fetchpriority") || "",
+    tagName: el.tagName?.toLowerCase() || "",
+    decoding: el.getAttribute?.("decoding") || "",
+  };
+}
+
+function computeTcpAndTlsMs(nav) {
+  if (nav.secureConnectionStart > 0) {
+    return {
+      tcpMs: spanMs(nav.secureConnectionStart, nav.connectStart),
+      tlsMs: spanMs(nav.connectEnd, nav.secureConnectionStart),
+    };
+  }
+  return {
+    tcpMs: spanMs(nav.connectEnd, nav.connectStart),
+    tlsMs: 0,
+  };
+}
+
 function normalizeServerTiming(entries) {
   if (!Array.isArray(entries)) return [];
   return entries.map((st) => ({
@@ -149,10 +248,22 @@ function emptyNavigationTimings() {
     ttfb: null,
     redirectMs: 0,
     redirectCount: 0,
+    redirectStartMs: 0,
+    redirectEndMs: 0,
+    fetchStartMs: 0,
     dnsMs: 0,
+    dnsStartMs: 0,
+    dnsEndMs: 0,
     connectMs: 0,
+    tcpMs: 0,
+    tlsMs: 0,
+    connectStartMs: 0,
+    connectEndMs: 0,
     backendMs: 0,
+    requestStartMs: 0,
+    responseStartMs: 0,
     downloadMs: 0,
+    responseEndMs: 0,
     totalResponseEndMs: 0,
     protocol: "",
     transferSize: 0,
@@ -603,14 +714,7 @@ class PerformanceCollector {
       .filter(
         (r) => r.renderBlockingStatus === "blocking" && !isMageForgeUrl(r.name),
       )
-      .map((r) => ({
-        url: r.name,
-        shortUrl: shortenResourceUrl(r.name),
-        kind: classifyResourceKind(r),
-        duration: Math.round(r.duration || 0),
-        transferSize: r.transferSize || r.encodedBodySize || 0,
-        startTime: Math.round(r.startTime || 0),
-      }))
+      .map(mapRenderBlockingEntry)
       .sort((a, b) => b.duration - a.duration);
   }
 
@@ -621,15 +725,30 @@ class PerformanceCollector {
     const nav = performance.getEntriesByType?.("navigation")?.[0];
     if (!nav) return emptyNavigationTimings();
 
+    const { tcpMs, tlsMs } = computeTcpAndTlsMs(nav);
+    const responseEndMs = roundTimingMs(nav.responseEnd);
+
     return {
       ttfb: nav.responseStart > 0 ? Math.round(nav.responseStart) : null,
       redirectMs: spanMs(nav.redirectEnd, nav.redirectStart),
       redirectCount: nav.redirectCount || 0,
+      redirectStartMs: roundTimingMs(nav.redirectStart),
+      redirectEndMs: roundTimingMs(nav.redirectEnd),
+      fetchStartMs: roundTimingMs(nav.fetchStart),
       dnsMs: spanMs(nav.domainLookupEnd, nav.domainLookupStart),
+      dnsStartMs: roundTimingMs(nav.domainLookupStart),
+      dnsEndMs: roundTimingMs(nav.domainLookupEnd),
       connectMs: spanMs(nav.connectEnd, nav.connectStart),
+      tcpMs,
+      tlsMs,
+      connectStartMs: roundTimingMs(nav.connectStart),
+      connectEndMs: roundTimingMs(nav.connectEnd),
       backendMs: spanMs(nav.responseStart, nav.requestStart),
+      requestStartMs: roundTimingMs(nav.requestStart),
+      responseStartMs: roundTimingMs(nav.responseStart),
       downloadMs: spanMs(nav.responseEnd, nav.responseStart),
-      totalResponseEndMs: Math.max(1, Math.round(nav.responseEnd || 1)),
+      responseEndMs,
+      totalResponseEndMs: Math.max(1, responseEndMs || 1),
       protocol: nav.nextHopProtocol || "",
       transferSize: nav.transferSize || 0,
       decodedBodySize: nav.decodedBodySize || 0,
@@ -672,10 +791,6 @@ class PerformanceCollector {
     );
 
     const el = this.lcp.element;
-    const isLazyImg =
-      el?.tagName === "IMG" &&
-      (el.loading === "lazy" || el.getAttribute("loading") === "lazy");
-    const fetchPriority = el?.getAttribute?.("fetchpriority") || "";
 
     return {
       totalMs,
@@ -686,8 +801,8 @@ class PerformanceCollector {
       url: this.lcp.url || "",
       shortUrl: this.lcp.url ? shortenResourceUrl(this.lcp.url) : "",
       isResourceBacked: Boolean(res || this.lcp.url),
-      isLazyImg,
-      fetchPriority,
+      ...extractLcpDomMeta(el),
+      ...extractLcpResourceMeta(res),
       element: el,
       blockInfo: resolveMagentoBlockInfo(el),
     };

@@ -9,6 +9,10 @@
  */
 
 import { getReadableSelector } from "../audits/highlight.js";
+import {
+  buildWaterfallChartBody,
+  buildWaterfallSectionHeader,
+} from "./profiler-waterfall.js";
 
 function formatPayloadBytes(bytes) {
   if (!bytes || bytes <= 0) return "cached / 0 B";
@@ -39,48 +43,6 @@ function emitInspectElement(element) {
       detail: { element, scrollIntoView: true, openPanel: true },
     }),
   );
-}
-
-function buildWaterfallBarAndLegend(phases, totalMs) {
-  const safeTotal = Math.max(1, totalMs);
-  const bar = document.createElement("div");
-  bar.className = "mageforge-waterfall-bar";
-
-  const legend = document.createElement("div");
-  legend.className = "mageforge-waterfall-legend";
-
-  phases.forEach((phase) => {
-    const pct = Math.max(0, Math.round((phase.ms / safeTotal) * 100));
-    if (phase.ms > 0) {
-      const seg = document.createElement("div");
-      seg.className = `mageforge-waterfall-seg mageforge-waterfall-seg--${phase.color}`;
-      seg.style.width = `${Math.max(3, pct)}%`;
-      seg.title = `${phase.label}: ${phase.ms} ms (${pct}%)`;
-      bar.appendChild(seg);
-    }
-
-    const item = document.createElement("div");
-    item.className = "mageforge-waterfall-legend-item";
-
-    const lbl = document.createElement("span");
-    lbl.className = "mageforge-waterfall-legend-label";
-    const dot = document.createElement("span");
-    dot.className = `mageforge-waterfall-dot mageforge-waterfall-dot--${phase.color}`;
-    const txt = document.createElement("span");
-    txt.textContent = phase.label;
-    lbl.appendChild(dot);
-    lbl.appendChild(txt);
-
-    const val = document.createElement("span");
-    val.className = "mageforge-waterfall-legend-val";
-    val.textContent = `${phase.ms} ms (${pct}%)`;
-
-    item.appendChild(lbl);
-    item.appendChild(val);
-    legend.appendChild(item);
-  });
-
-  return { bar, legend };
 }
 
 function attachBlockAttributionRow(card, targetEl, blockInfo) {
@@ -128,10 +90,13 @@ function attachBlockAttributionRow(card, targetEl, blockInfo) {
   card.appendChild(row);
 }
 
-function getTtfbCardModifier(ttfb) {
-  if (ttfb === null) return "";
-  if (ttfb > 1800) return "mageforge-profiler-card--error";
-  if (ttfb > 800) return "mageforge-profiler-card--warn";
+function getWaterfallCardModifier(nav, lcp) {
+  if (nav.ttfb > 1800 || (lcp && lcp.totalMs > 4000)) {
+    return "mageforge-profiler-card--error";
+  }
+  if (nav.ttfb > 800 || (lcp && lcp.totalMs > 2500)) {
+    return "mageforge-profiler-card--warn";
+  }
   return "";
 }
 
@@ -162,6 +127,25 @@ function appendTtfbMetadataBadges(badges, nav) {
   }
 }
 
+function appendLcpMetadataBadges(badges, lcp) {
+  if (!lcp) return;
+  const pillMod =
+    lcp.totalMs > 4000 ? "danger" : lcp.totalMs > 2500 ? "theme" : "overridden";
+  badges.appendChild(createPill(`LCP ${lcp.totalMs} ms`, pillMod));
+  badges.appendChild(
+    createPill(
+      lcp.shortUrl ? `Image · ${lcp.shortUrl}` : "Text / DOM Element",
+      "vendor",
+    ),
+  );
+  if (lcp.isLazyImg) {
+    badges.appendChild(createPill('loading="lazy" on LCP!', "danger"));
+  }
+  if (lcp.fetchPriority === "high") {
+    badges.appendChild(createPill('fetchpriority="high"', "overridden"));
+  }
+}
+
 function appendServerTimingRow(card, serverTiming) {
   if (!serverTiming || serverTiming.length === 0) return;
   const row = document.createElement("div");
@@ -181,16 +165,19 @@ function appendServerTimingRow(card, serverTiming) {
   card.appendChild(row);
 }
 
-function buildTtfbWaterfallCard(nav) {
+function buildUnifiedWaterfallCard(snap, stageHost) {
+  const nav = snap.navigation;
+  const lcp = snap.lcpDetails;
   const card = document.createElement("div");
   card.className =
-    `mageforge-profiler-card ${getTtfbCardModifier(nav.ttfb)}`.trim();
+    `mageforge-profiler-card mageforge-wf-card ${getWaterfallCardModifier(nav, lcp)}`.trim();
 
   const header = document.createElement("div");
   header.className = "mageforge-profiler-card-header";
   const badges = document.createElement("div");
   badges.className = "mageforge-profiler-card-badges";
   appendTtfbMetadataBadges(badges, nav);
+  appendLcpMetadataBadges(badges, lcp);
   header.appendChild(badges);
 
   const right = document.createElement("span");
@@ -199,83 +186,11 @@ function buildTtfbWaterfallCard(nav) {
   header.appendChild(right);
   card.appendChild(header);
 
-  const networkSetupMs = nav.dnsMs + nav.connectMs;
-  const totalResponseMs = Math.max(
-    1,
-    nav.redirectMs + networkSetupMs + nav.backendMs + nav.downloadMs,
-  );
-  const { bar, legend } = buildWaterfallBarAndLegend(
-    [
-      { label: "Redirect", ms: nav.redirectMs, color: "red" },
-      { label: "DNS + TLS", ms: networkSetupMs, color: "cyan" },
-      { label: "Backend / FPC Wait", ms: nav.backendMs, color: "blue" },
-      { label: "HTML Download", ms: nav.downloadMs, color: "purple" },
-    ],
-    totalResponseMs,
-  );
-
-  card.appendChild(bar);
-  card.appendChild(legend);
+  card.appendChild(stageHost);
   appendServerTimingRow(card, nav.serverTiming);
-  return card;
-}
-
-function getLcpCardModifier(totalMs) {
-  if (totalMs > 4000) return "mageforge-profiler-card--error";
-  if (totalMs > 2500) return "mageforge-profiler-card--warn";
-  return "";
-}
-
-function buildLcpBreakdownCard(lcp) {
-  const card = document.createElement("div");
-  card.className =
-    `mageforge-profiler-card ${getLcpCardModifier(lcp.totalMs)}`.trim();
-
-  const header = document.createElement("div");
-  header.className = "mageforge-profiler-card-header";
-  const badges = document.createElement("div");
-  badges.className = "mageforge-profiler-card-badges";
-
-  const pillMod =
-    lcp.totalMs > 4000 ? "danger" : lcp.totalMs > 2500 ? "theme" : "overridden";
-  badges.appendChild(createPill(`LCP ${lcp.totalMs} ms`, pillMod));
-  badges.appendChild(
-    createPill(
-      lcp.shortUrl ? `Image · ${lcp.shortUrl}` : "Text / DOM Element",
-      "vendor",
-    ),
-  );
-  if (lcp.isLazyImg) {
-    badges.appendChild(createPill('loading="lazy" on LCP!', "danger"));
+  if (lcp) {
+    attachBlockAttributionRow(card, lcp.element, lcp.blockInfo);
   }
-  if (lcp.fetchPriority === "high") {
-    badges.appendChild(createPill('fetchpriority="high"', "overridden"));
-  }
-
-  header.appendChild(badges);
-  card.appendChild(header);
-
-  const { bar, legend } = buildWaterfallBarAndLegend(
-    [
-      { label: "1. TTFB", ms: lcp.ttfbMs, color: "blue" },
-      { label: "2. Resource Load Delay", ms: lcp.loadDelayMs, color: "amber" },
-      {
-        label: "3. Resource Load Duration",
-        ms: lcp.loadDurationMs,
-        color: "cyan",
-      },
-      {
-        label: "4. Element Render Delay",
-        ms: lcp.renderDelayMs,
-        color: "purple",
-      },
-    ],
-    lcp.totalMs,
-  );
-
-  card.appendChild(bar);
-  card.appendChild(legend);
-  attachBlockAttributionRow(card, lcp.element, lcp.blockInfo);
   return card;
 }
 
@@ -283,27 +198,29 @@ export function buildTtfbAndLcpSection(snap, buildEmptyNote) {
   const section = document.createElement("div");
   section.className = "mageforge-profiler-section";
 
-  const heading = document.createElement("p");
-  heading.className = "mageforge-section-heading";
-  heading.textContent = "TTFB Waterfall & LCP 4-Phase Breakdown";
-  section.appendChild(heading);
-
   const nav = snap.navigation;
   if (!nav || nav.ttfb === null) {
+    const heading = document.createElement("p");
+    heading.className = "mageforge-section-heading";
+    heading.textContent = "TTFB Waterfall & LCP 4-Phase Breakdown";
+    section.appendChild(heading);
     section.appendChild(
       buildEmptyNote("Navigation timing metrics are not yet available."),
     );
     return section;
   }
 
-  const list = document.createElement("div");
-  list.className = "mageforge-profiler-list";
-  list.appendChild(buildTtfbWaterfallCard(nav));
+  const stageHost = document.createElement("div");
+  stageHost.className = "mageforge-wf-stage-host";
+  const refreshChartStage = () => {
+    stageHost.replaceChildren(buildWaterfallChartBody(snap));
+  };
 
-  if (snap.lcpDetails) {
-    list.appendChild(buildLcpBreakdownCard(snap.lcpDetails));
-  }
-  section.appendChild(list);
+  refreshChartStage();
+  section.appendChild(
+    buildWaterfallSectionHeader(Boolean(snap.lcpDetails), refreshChartStage),
+  );
+  section.appendChild(buildUnifiedWaterfallCard(snap, stageHost));
   return section;
 }
 
