@@ -80,8 +80,15 @@
   }
 
   .mageforge-quick-stats-grid,
-  .mageforge-profiler-kpi-grid {
+  .mageforge-profiler-kpi-grid,
+  .mageforge-waterfall-legend {
     grid-template-columns: repeat(2, 1fr);
+  }
+
+  .mageforge-wf-label-cell {
+    width: 96px;
+    padding: 0 6px;
+    font-size: 10px;
   }
 
   .mageforge-dashboard-categories {
