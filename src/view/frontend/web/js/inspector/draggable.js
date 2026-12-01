@@ -43,6 +43,11 @@ export const draggableMethods = {
     // Ignore clicks on close button or content internal interactive elements
     if (
       e.target.closest("button") ||
+      e.target.closest("select") ||
+      e.target.closest("input") ||
+      e.target.closest("label") ||
+      e.target.closest("a") ||
+      e.target.closest(".mageforge-ide-settings-panel") ||
       e.target.closest(".mageforge-info-value")
     ) {
       return;

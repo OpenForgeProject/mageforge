@@ -117,6 +117,8 @@ export const uiMethods = {
         : this.infoBadge._currentElement === element;
 
     if (!isSame) {
+      this.ideStatusMessage = null;
+      this.pendingIdeOpenPath = null;
       this.buildBadgeContent(element);
       this.infoBadge.dataset.currentElement = elementId ?? "";
       this.infoBadge._currentElement = element;
