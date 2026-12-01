@@ -890,23 +890,8 @@ export const buildMethods = {
       }
     };
 
-    const pickQuickBtn = document.createElement("button");
-    pickQuickBtn.type = "button";
-    pickQuickBtn.className = "mageforge-btn-secondary";
-    pickQuickBtn.innerHTML = `${ICON_INSPECTOR} Pick Element`;
-    pickQuickBtn.onclick = (e) => {
-      e.stopPropagation();
-      if (this.panelMode !== "docked") {
-        this.closeMenu();
-      }
-      window.dispatchEvent(
-        new CustomEvent("mageforge:toolbar:toggle-inspector"),
-      );
-    };
-
     btnRow.appendChild(this.runAllButton);
     btnRow.appendChild(this.resetButton);
-    btnRow.appendChild(pickQuickBtn);
     heroActions.appendChild(heroDesc);
     heroActions.appendChild(btnRow);
 
@@ -1094,7 +1079,7 @@ export const buildMethods = {
     const credit = document.createElement("div");
     credit.className = "mageforge-toolbar-menu-credit";
     credit.innerHTML =
-      '<a href="https://github.com/OpenForgeProject/mageforge" target="_blank" rel="noopener noreferrer" class="mageforge-toolbar-menu-credit-link">MageForge</a><span>·</span><a href="https://github.com/OpenForgeProject/mageforge/issues/new" target="_blank" rel="noopener noreferrer" class="mageforge-toolbar-menu-credit-link">Feedback</a>';
+      '<a href="https://github.com/OpenForgeProject/mageforge" target="_blank" rel="noopener noreferrer" class="mageforge-toolbar-menu-credit-link">MageForge</a><span>·</span><a href="https://openforgeproject.github.io/mageforge/" target="_blank" rel="noopener noreferrer" class="mageforge-toolbar-menu-credit-link">Website</a><span>·</span><a href="https://github.com/OpenForgeProject/mageforge/issues/new" target="_blank" rel="noopener noreferrer" class="mageforge-toolbar-menu-credit-link">Feedback</a>';
     footerRow.appendChild(credit);
 
     this._exportBtnRow = document.createElement("div");
