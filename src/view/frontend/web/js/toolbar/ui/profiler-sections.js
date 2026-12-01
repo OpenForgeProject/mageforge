@@ -352,11 +352,11 @@ export function buildClsCulpritsSection(snap, buildEmptyNote) {
   section.appendChild(heading);
 
   if (snap.clsCulprits.length === 0) {
-    section.appendChild(
-      buildEmptyNote(
-        "Zero unexpected layout shifts recorded (CLS 0). All visible blocks stayed stable.",
-      ),
-    );
+    const emptyMsg =
+      snap.cls > 0
+        ? `Layout shifts occurred (CLS ${snap.cls}), but the browser did not report attributable DOM source nodes.`
+        : "Zero unexpected layout shifts recorded (CLS 0). All visible blocks stayed stable.";
+    section.appendChild(buildEmptyNote(emptyMsg));
     return section;
   }
 

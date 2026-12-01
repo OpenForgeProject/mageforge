@@ -82,9 +82,9 @@ class HostPathDetectorTest extends TestCase
         );
     }
 
-    public function testDetectsMutagenHostRootViaApprootLabelWhenNamedVolumeIsUsed(): void
+    public function testDetectsMutagenHostRootWithSubdirectoryAndIgnoresOtherServices(): void
     {
-        $this->directoryList->method('getRoot')->willReturn('/var/www/html');
+        $this->directoryList->method('getRoot')->willReturn('/var/www/html/magento');
 
         $yaml = <<<'YAML'
             services:
@@ -95,6 +95,14 @@ class HostPathDetectorTest extends TestCase
                   - type: volume
                     source: project_mutagen
                     target: /var/www/html
+                working_dir: /var/www/html/magento
+              worker:
+                volumes:
+                  - type: bind
+                    source: /Users/dev/unrelated-worker
+                    target: /var/www/html
+            networks:
+              default: {}
             YAML;
 
         $this->fileDriver->method('isExists')->willReturn(true);
@@ -104,10 +112,9 @@ class HostPathDetectorTest extends TestCase
         $result = $this->createDetector()->detect(
             ddevComposePath: '/mnt/ddev_config/.ddev-docker-compose-full.yaml',
             envHostRoot: '',
-            ddevAppRoot: '/var/www/html',
         );
 
-        $this->assertSame('/Users/dev/mutagen-shop', $result['hostRoot']);
+        $this->assertSame('/Users/dev/mutagen-shop/magento', $result['hostRoot']);
         $this->assertSame('', $result['externalMappings']);
     }
 

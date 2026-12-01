@@ -103,11 +103,15 @@ class HostPathDetector
             return [];
         }
 
-        $mounts = $this->extractBindVolumePairs($content);
-        $approotHost = $this->extractDdevApprootLabel($content);
+        $webSection = $this->extractWebServiceSection($content);
+        [$mounts, $namedVolumeTarget] = $this->extractVolumeEntries($webSection);
+        $approotHost = $this->extractDdevApprootLabel($webSection);
+        if ($approotHost === '') {
+            $approotHost = $this->extractDdevApprootLabel($content);
+        }
+
         if ($approotHost !== '') {
-            $detectedWorkingDir = $this->extractWorkingDir($content);
-            $fallbackRoot = $this->isAppContainerTarget($detectedWorkingDir) ? $detectedWorkingDir : '/var/www/html';
+            $fallbackRoot = $namedVolumeTarget !== '' ? $namedVolumeTarget : '/var/www/html';
             $appRootContainer = $this->normalizePath($ddevAppRoot ?? $fallbackRoot);
             $canAddApproot = $appRootContainer !== '' && $this->isAppContainerTarget($appRootContainer);
             if ($canAddApproot && !isset($mounts[$appRootContainer])) {
@@ -119,15 +123,74 @@ class HostPathDetector
     }
 
     /**
-     * Extract `type: bind` `source` and `target` pairs inside application container paths.
+     * Isolate the `services.web` block so mounts from `worker`/`db` services do not overwrite `web`.
      *
      * @param string $yamlContent
-     * @return array<string, string>
+     * @return string
      */
-    private function extractBindVolumePairs(string $yamlContent): array
+    private function extractWebServiceSection(string $yamlContent): string
     {
         $lines = preg_split('/\R/', $yamlContent) ?: [];
+        $inServices = false;
+        $servicesIndent = 0;
+        $inWeb = false;
+        $webIndent = 0;
+        $collected = [];
+
+        foreach ($lines as $line) {
+            if (preg_match('/^\s*(?:#.*)?$/', $line) === 1) {
+                if ($inWeb) {
+                    $collected[] = $line;
+                }
+                continue;
+            }
+
+            $indentMatch = null;
+            preg_match('/^(\s*)/', $line, $indentMatch);
+            $indent = strlen($indentMatch[1] ?? '');
+
+            if (!$inServices) {
+                if (preg_match('/^\s*services:\s*$/', $line) === 1) {
+                    $inServices = true;
+                    $servicesIndent = $indent;
+                }
+                continue;
+            }
+
+            if ($indent <= $servicesIndent) {
+                break;
+            }
+
+            if (!$inWeb) {
+                if (preg_match('/^\s*web:\s*$/', $line) === 1) {
+                    $inWeb = true;
+                    $webIndent = $indent;
+                    $collected[] = $line;
+                }
+                continue;
+            }
+
+            if ($indent <= $webIndent) {
+                break;
+            }
+
+            $collected[] = $line;
+        }
+
+        return $collected !== [] ? implode("\n", $collected) : $yamlContent;
+    }
+
+    /**
+     * Extract `type: bind` mount pairs and the first named application volume target (for Mutagen).
+     *
+     * @param string $yamlSection
+     * @return array{0: array<string, string>, 1: string}
+     */
+    private function extractVolumeEntries(string $yamlSection): array
+    {
+        $lines = preg_split('/\R/', $yamlSection) ?: [];
         $mounts = [];
+        $namedVolumeTarget = '';
         $inVolumeItem = false;
         $itemIndent = 0;
         $itemType = '';
@@ -137,7 +200,7 @@ class HostPathDetector
         foreach ($lines as $line) {
             $m = null;
             if (preg_match('/^(\s*)-\s+type:\s*(.+)$/', $line, $m) === 1) {
-                $this->appendBindMountIfValid($mounts, $itemType, $itemSource, $itemTarget);
+                $this->recordVolumeItem($mounts, $namedVolumeTarget, $itemType, $itemSource, $itemTarget);
                 $inVolumeItem = true;
                 $itemIndent = strlen($m[1]);
                 $itemType = $this->unquoteYamlScalar($m[2]);
@@ -154,7 +217,7 @@ class HostPathDetector
             preg_match('/^(\s*)/', $line, $indentMatch);
             $currentIndent = strlen($indentMatch[1] ?? '');
             if ($currentIndent <= $itemIndent) {
-                $this->appendBindMountIfValid($mounts, $itemType, $itemSource, $itemTarget);
+                $this->recordVolumeItem($mounts, $namedVolumeTarget, $itemType, $itemSource, $itemTarget);
                 $inVolumeItem = false;
                 $itemType = '';
                 $itemSource = '';
@@ -170,16 +233,17 @@ class HostPathDetector
         }
 
         if ($inVolumeItem) {
-            $this->appendBindMountIfValid($mounts, $itemType, $itemSource, $itemTarget);
+            $this->recordVolumeItem($mounts, $namedVolumeTarget, $itemType, $itemSource, $itemTarget);
         }
 
-        return $mounts;
+        return [$mounts, $namedVolumeTarget];
     }
 
     /**
-     * Record a parsed volume item when it is an application-level bind mount.
+     * Record a parsed volume item as either an app bind mount or a Mutagen named volume root.
      *
      * @param array $mounts
+     * @param string $namedVolumeTarget
      * @param string $type
      * @param string $source
      * @param string $target
@@ -187,10 +251,24 @@ class HostPathDetector
      * @phpstan-param-out array<string, string> $mounts
      * @return void
      */
-    private function appendBindMountIfValid(array &$mounts, string $type, string $source, string $target): void
-    {
-        if ($type === 'bind' && $source !== '' && $target !== '' && $this->isAppContainerTarget($target)) {
+    private function recordVolumeItem(
+        array &$mounts,
+        string &$namedVolumeTarget,
+        string $type,
+        string $source,
+        string $target,
+    ): void {
+        if ($target === '' || !$this->isAppContainerTarget($target)) {
+            return;
+        }
+
+        if ($type === 'bind' && $source !== '') {
             $mounts[$target] = $source;
+            return;
+        }
+
+        if ($type === 'volume' && $namedVolumeTarget === '') {
+            $namedVolumeTarget = $target;
         }
     }
 
@@ -204,22 +282,6 @@ class HostPathDetector
     {
         $m = null;
         if (preg_match('/^\s*com\.ddev\.approot:\s*(.+)$/m', $yamlContent, $m) !== 1) {
-            return '';
-        }
-
-        return $this->normalizePath($this->unquoteYamlScalar($m[1]));
-    }
-
-    /**
-     * Extract `working_dir` from compose file when present.
-     *
-     * @param string $yamlContent
-     * @return string
-     */
-    private function extractWorkingDir(string $yamlContent): string
-    {
-        $m = null;
-        if (preg_match('/^\s*working_dir:\s*(.+)$/m', $yamlContent, $m) !== 1) {
             return '';
         }
 

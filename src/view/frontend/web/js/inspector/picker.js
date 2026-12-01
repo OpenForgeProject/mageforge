@@ -71,6 +71,11 @@ export const pickerMethods = {
     if (this.isPickerActive) return true;
     if (!this.isPinned) return false;
 
+    const fromDevTools = Boolean(
+      e.target?.closest?.(".mageforge-toolbar, .mageforge-inspector"),
+    );
+    if (!fromDevTools) return false;
+
     const inspectorPanel = document.querySelector('[data-panel="inspector"]');
     const menu = document.querySelector(".mageforge-toolbar-menu");
     return Boolean(
@@ -178,6 +183,8 @@ export const pickerMethods = {
     if (e.target !== this._lastPointerRawTarget) {
       this._lastPointerRawTarget = e.target;
       this._hoverSteppedByKeyboard = false;
+    } else if (this._hoverSteppedByKeyboard) {
+      return;
     }
 
     const element = this.findInspectableElement(e.target);
@@ -189,6 +196,7 @@ export const pickerMethods = {
 
     if (element && element !== this.hoveredElement) {
       this.hoverTimeout = setTimeout(() => {
+        if (this._hoverSteppedByKeyboard) return;
         this.hoveredElement = element;
         this.childStepStack = [];
         this.showHighlight(element, "hover");
@@ -367,6 +375,10 @@ export const pickerMethods = {
     if (block?.data) blockDataMap.set(parent, block.data);
 
     if (this.isPickerActive && !this.isPinned) {
+      if (this.hoverTimeout) {
+        clearTimeout(this.hoverTimeout);
+        this.hoverTimeout = null;
+      }
       this.hoveredElement = parent;
       this._hoverSteppedByKeyboard = true;
       this.showHighlight(parent, "hover");
@@ -421,6 +433,10 @@ export const pickerMethods = {
     if (block?.data) blockDataMap.set(nextChild, block.data);
 
     if (this.isPickerActive && !this.isPinned) {
+      if (this.hoverTimeout) {
+        clearTimeout(this.hoverTimeout);
+        this.hoverTimeout = null;
+      }
       this.hoveredElement = nextChild;
       this._hoverSteppedByKeyboard = true;
       this.showHighlight(nextChild, "hover");

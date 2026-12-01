@@ -85,8 +85,15 @@ export const controls = {
     };
     this.menu.addEventListener("keydown", this._focusTrapHandler);
     requestAnimationFrame(() => {
-      if (!this.menuOpen || this.panelMode === "docked") return;
-      if (this.menu && !this.menu.contains(document.activeElement)) {
+      if (!this.menuOpen || this.panelMode === "docked" || !this.menu) return;
+      const activeEl = document.activeElement;
+      const hasVisibleFocus = Boolean(
+        activeEl &&
+        this.menu.contains(activeEl) &&
+        !activeEl.closest("[hidden]") &&
+        activeEl.getClientRects?.().length > 0,
+      );
+      if (!hasVisibleFocus) {
         const focusable = this._getFocusableEls();
         if (focusable.length) focusable[0].focus();
       }

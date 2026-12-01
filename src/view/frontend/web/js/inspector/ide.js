@@ -296,10 +296,35 @@ export const ideMethods = {
   },
 
   /**
-   * Map an external container path using configured container=host prefixes when available
+   * Combine explicit external mappings with the Magento container->host root mapping,
+   * sorted by longest container prefix first so specific submounts beat ancestor mounts.
+   */
+  getEffectiveContainerMappings() {
+    const mappings = this.parseExternalPathMappings();
+    const serverRoot = (this.magentoRoot || "")
+      .replace(/\\/g, "/")
+      .replace(/\/+$/, "");
+    const hostRoot = (this.ideSettings?.hostRoot || "")
+      .replace(/\\/g, "/")
+      .replace(/\/+$/, "");
+
+    if (
+      serverRoot &&
+      hostRoot &&
+      this.isServerContainerPath() &&
+      !mappings.some((m) => m.from === serverRoot)
+    ) {
+      mappings.push({ from: serverRoot, to: hostRoot });
+    }
+
+    return mappings.sort((a, b) => b.from.length - a.from.length);
+  },
+
+  /**
+   * Map a container path using the most specific configured container=host prefix
    */
   applyExternalPathMapping(normalizedPath) {
-    for (const { from, to } of this.parseExternalPathMappings()) {
+    for (const { from, to } of this.getEffectiveContainerMappings()) {
       if (normalizedPath === from) return to;
       if (normalizedPath.startsWith(`${from}/`)) {
         return `${to}${normalizedPath.slice(from.length)}`;
