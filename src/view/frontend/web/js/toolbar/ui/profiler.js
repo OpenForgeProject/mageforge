@@ -15,6 +15,10 @@ import {
   buildClsCulpritsSection,
   buildTtfbAndLcpSection,
 } from "./profiler-sections.js";
+import {
+  captureProfilerFocusAndScroll,
+  restoreProfilerFocusAndScroll,
+} from "./profiler-waterfall.js";
 
 function formatBytes(bytes) {
   if (!bytes || bytes <= 0) return "cached / 0 B";
@@ -184,6 +188,11 @@ export const profilerMethods = {
 
     if (!this._profilerBodyEl || !this._profilerFilterBar) return;
 
+    const panelRoot =
+      this._profilerBodyEl.parentElement || this._profilerBodyEl;
+    const savedUiState = captureProfilerFocusAndScroll(panelRoot);
+    const prevBodyScrollTop = this._profilerBodyEl.scrollTop;
+
     this._profilerFilterBar.innerHTML = "";
     const pills = document.createElement("div");
     pills.className = "mageforge-filter-pills";
@@ -194,6 +203,7 @@ export const profilerMethods = {
       btn.type = "button";
       btn.className =
         "mageforge-filter-pill" + (activeFilter === key ? " is-active" : "");
+      btn.dataset.profilerFocusId = `filter:${key}`;
       btn.textContent = label;
       btn.onclick = (e) => {
         e.stopPropagation();
@@ -208,6 +218,9 @@ export const profilerMethods = {
     body.innerHTML = "";
     body.appendChild(this._buildProfilerKpiGrid(snap));
     this._appendFilteredProfilerSections(body, snap, activeFilter);
+
+    body.scrollTop = prevBodyScrollTop;
+    restoreProfilerFocusAndScroll(panelRoot, savedUiState);
   },
 
   _getProfilerKpiDefinitions(snap) {
@@ -265,6 +278,7 @@ export const profilerMethods = {
     const card = document.createElement(onClick ? "button" : "div");
     if (onClick) {
       card.type = "button";
+      card.dataset.profilerFocusId = `kpi:${label}`;
       card.onclick = (e) => {
         e.stopPropagation();
         onClick();

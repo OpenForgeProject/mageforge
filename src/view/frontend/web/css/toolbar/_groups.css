@@ -994,10 +994,6 @@
   box-shadow: inset 2.5px 0 0 var(--mageforge-color-blue);
 }
 
-.mageforge-wf-row--sub {
-  min-height: 21px;
-}
-
 .mageforge-wf-bracket-row {
   min-height: 22px;
   border-top: 1px dashed var(--mageforge-border-color);
@@ -1027,13 +1023,6 @@
 
 .mageforge-wf-row:hover .mageforge-wf-label-cell {
   color: var(--mageforge-text-primary);
-}
-
-.mageforge-wf-row--sub .mageforge-wf-label-cell {
-  padding-left: 16px;
-  font-family: var(--mageforge-font-mono);
-  font-size: 10px;
-  color: var(--mageforge-text-muted);
 }
 
 .mageforge-wf-ruler-label {
@@ -1140,12 +1129,6 @@
   transition:
     filter 0.14s ease,
     transform 0.14s ease;
-}
-
-.mageforge-wf-row--sub .mageforge-wf-bar-capsule {
-  top: 5px;
-  bottom: 5px;
-  opacity: 0.88;
 }
 
 .mageforge-wf-bar-capsule.is-zero {
@@ -1508,6 +1491,12 @@
   background: var(--mageforge-color-amber-alpha-12);
   border-color: var(--mageforge-color-amber-alpha-30);
   color: var(--mageforge-color-amber);
+}
+
+.mageforge-wf-detail-tip--poor {
+  background: var(--mageforge-color-red-alpha-10);
+  border-color: var(--mageforge-color-red-alpha-30);
+  color: var(--mageforge-color-red);
 }
 
 .mageforge-wf-detail-tip--good {

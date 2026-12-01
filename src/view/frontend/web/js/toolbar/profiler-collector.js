@@ -16,20 +16,37 @@
 
 const MAGEFORGE_ASSET_MARKER = "OpenForgeProject_MageForge";
 
+const MAGEFORGE_UI_ROOT_SELECTOR =
+  ".mageforge-toolbar, .mageforge-toolbar-root, .mageforge-inspector, .mageforge-inspector-hover-hud, .mageforge-tab-order-overlay, .mageforge-audit-overlay";
+
+const MAGEFORGE_DETACHED_UI_SELECTOR = [
+  ".mageforge-filter-pill",
+  ".mageforge-filter-pills",
+  ".mageforge-wf-controls",
+  ".mageforge-wf-ctrl-btn",
+  ".mageforge-wf-viewport",
+  ".mageforge-wf-detail",
+  ".mageforge-wf-detail-close",
+  ".mageforge-waterfall-legend",
+  ".mageforge-finding-inspect-btn",
+  ".mageforge-profiler-kpi-grid",
+  ".mageforge-profiler-section",
+  ".mageforge-block-list",
+  ".mageforge-dashboard-categories",
+  ".mageforge-dashboard-issues",
+  ".mageforge-tabs-container",
+  ".mageforge-info-section",
+].join(", ");
+
 function isMageForgeUrl(url) {
   return typeof url === "string" && url.includes(MAGEFORGE_ASSET_MARKER);
 }
 
 function isMageForgeNode(node) {
-  if (!node) return false;
-  const cls =
-    typeof node.getAttribute === "function" ? node.getAttribute("class") : "";
-  if (cls && cls.includes("mageforge-")) return true;
-  if (typeof node.closest !== "function") return false;
-  return Boolean(
-    node.closest(
-      ".mageforge-toolbar, .mageforge-inspector, .mageforge-inspector-hover-hud, .mageforge-tab-order-overlay",
-    ),
+  if (!node || typeof node.closest !== "function") return false;
+  if (node.closest(MAGEFORGE_UI_ROOT_SELECTOR)) return true;
+  return (
+    !node.isConnected && Boolean(node.closest(MAGEFORGE_DETACHED_UI_SELECTOR))
   );
 }
 
@@ -218,6 +235,29 @@ function extractLcpDomMeta(el) {
     fetchPriority: el.getAttribute?.("fetchpriority") || "",
     tagName: el.tagName?.toLowerCase() || "",
     decoding: el.getAttribute?.("decoding") || "",
+  };
+}
+
+function computeLcpPhaseDurations(totalMs, ttfbMs, res) {
+  if (!res) {
+    return {
+      loadDelayMs: 0,
+      loadDurationMs: 0,
+      renderDelayMs: Math.max(0, totalMs - ttfbMs),
+    };
+  }
+  const boundedStart = Math.min(
+    totalMs,
+    Math.max(ttfbMs, Math.round(res.startTime || 0)),
+  );
+  const boundedEnd = Math.min(
+    totalMs,
+    Math.max(boundedStart, Math.round(res.responseEnd || 0)),
+  );
+  return {
+    loadDelayMs: boundedStart - ttfbMs,
+    loadDurationMs: boundedEnd - boundedStart,
+    renderDelayMs: totalMs - boundedEnd,
   };
 }
 
@@ -778,18 +818,8 @@ class PerformanceCollector {
     const totalMs = Math.max(1, Math.round(this.lcp.value));
     const ttfbMs = Math.min(totalMs, Math.max(0, nav.ttfb ?? 0));
     const res = this._findMatchingLcpResource(this.lcp.url, this.lcp.value);
-
-    const loadDelayMs = res
-      ? Math.max(0, Math.round(res.startTime - ttfbMs))
-      : 0;
-    const loadDurationMs = res
-      ? Math.max(0, Math.round(res.responseEnd - res.startTime))
-      : 0;
-    const renderDelayMs = Math.max(
-      0,
-      totalMs - ttfbMs - loadDelayMs - loadDurationMs,
-    );
-
+    const { loadDelayMs, loadDurationMs, renderDelayMs } =
+      computeLcpPhaseDurations(totalMs, ttfbMs, res);
     const el = this.lcp.element;
 
     return {

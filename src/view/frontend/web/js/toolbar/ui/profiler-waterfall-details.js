@@ -62,6 +62,7 @@ function buildDetailHeader(title, dotColor, windowText, onClose) {
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "mageforge-wf-detail-close";
+  closeBtn.dataset.wfFocusId = "detail-close";
   closeBtn.textContent = "×";
   closeBtn.title = "Close phase details";
   closeBtn.setAttribute("aria-label", "Close phase details");
@@ -356,6 +357,7 @@ function buildBlockingResourceItem(res) {
   const copyBtn = document.createElement("button");
   copyBtn.type = "button";
   copyBtn.className = "mageforge-finding-inspect-btn";
+  copyBtn.dataset.wfFocusId = `detail-copy:${res.url}`;
   copyBtn.textContent = "Copy URL";
   copyBtn.onclick = (e) => {
     e.stopPropagation();
@@ -510,6 +512,7 @@ function buildLcpTargetRow(lcp) {
     const inspectBtn = document.createElement("button");
     inspectBtn.type = "button";
     inspectBtn.className = "mageforge-finding-inspect-btn";
+    inspectBtn.dataset.wfFocusId = "detail-inspect-lcp";
     inspectBtn.textContent = "Inspect Element";
     inspectBtn.onclick = (e) => {
       e.stopPropagation();
@@ -554,11 +557,17 @@ function appendPreLcpBlockers(frag, blockers, lcpMs) {
   frag.appendChild(list);
 }
 
-function getLcpBottleneckTip(lcp) {
+function getLcpSubphaseBottleneckTip(lcp) {
   if (lcp.isLazyImg) {
     return {
-      tone: "warn",
+      tone: "poor",
       text: 'Critical: LCP image has loading="lazy", delaying discovery until layout! Remove loading="lazy" and add fetchpriority="high" in the .phtml template.',
+    };
+  }
+  if (lcp.ttfbMs > 800) {
+    return {
+      tone: lcp.ttfbMs > 1800 ? "poor" : "warn",
+      text: `TTFB accounts for ${lcp.ttfbMs} ms of LCP (${lcp.totalMs} ms): verify Full Page Cache / Varnish HIT status and backend response time first.`,
     };
   }
   if (lcp.loadDelayMs >= 150) {
@@ -567,15 +576,40 @@ function getLcpBottleneckTip(lcp) {
       text: `Resource Load Delay is ${lcp.loadDelayMs} ms: preload the hero image (<link rel="preload" as="image" fetchpriority="high">) so fetching starts right at TTFB.`,
     };
   }
+  if (lcp.loadDurationMs >= 400) {
+    return {
+      tone: "warn",
+      text: `Resource Load Duration is ${lcp.loadDurationMs} ms: serve responsive srcset sizes in WebP/AVIF via CDN to shrink hero image transfer time.`,
+    };
+  }
   if (lcp.renderDelayMs >= 250) {
     return {
-      tone: "info",
+      tone: lcp.totalMs > 2500 ? "warn" : "info",
       text: `Element Render Delay is ${lcp.renderDelayMs} ms: check render-blocking CSS, custom webfont swaps, Alpine.js x-cloak/hydration, or pre-LCP Long Tasks.`,
+    };
+  }
+  return null;
+}
+
+function getLcpBottleneckTip(lcp) {
+  const phaseTip = getLcpSubphaseBottleneckTip(lcp);
+  if (phaseTip) return phaseTip;
+
+  if (lcp.totalMs > 4000) {
+    return {
+      tone: "poor",
+      text: `LCP is ${lcp.totalMs} ms (Poor, > 4000 ms threshold): reduce cumulative TTFB, asset transfer, and render delay below 2500 ms.`,
+    };
+  }
+  if (lcp.totalMs > 2500) {
+    return {
+      tone: "warn",
+      text: `LCP is ${lcp.totalMs} ms (Needs Improvement, > 2500 ms threshold): trim backend TTFB and hero asset load/render overhead.`,
     };
   }
   return {
     tone: "good",
-    text: `LCP painted in ${lcp.totalMs} ms (well within Google's <= 2500 ms Good Core Web Vitals threshold).`,
+    text: `LCP painted in ${lcp.totalMs} ms (within Google's <= 2500 ms Good Core Web Vitals threshold).`,
   };
 }
 
@@ -626,9 +660,6 @@ const DETAIL_BODY_BUILDERS = {
 function buildPhaseDetailContent(snap, key, selectedPhaseKey) {
   const directBuilder = DETAIL_BODY_BUILDERS[key];
   if (directBuilder) return directBuilder(snap);
-  if (key.startsWith("server-timing:")) {
-    return buildBackendBody(snap.navigation);
-  }
   if (key.startsWith("lcp")) {
     const activePhase = selectedPhaseKey || (key !== "lcp-cascade" ? key : "");
     return buildLcpBody(snap, activePhase);

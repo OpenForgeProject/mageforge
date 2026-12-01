@@ -25,9 +25,54 @@ const NICE_AXIS_STEPS = [
 const waterfallState = {
   scope: "all",
   zoomIndex: 0,
+  scrollLeft: 0,
   selectedRowKey: null,
   selectedPhaseKey: "",
 };
+
+export function captureProfilerFocusAndScroll(rootEl) {
+  if (!rootEl) return null;
+  const wfViewport = rootEl.querySelector(".mageforge-wf-viewport");
+  if (wfViewport && wfViewport.clientWidth > 0) {
+    waterfallState.scrollLeft = wfViewport.scrollLeft;
+  }
+
+  const active = document.activeElement;
+  if (!active || !rootEl.contains(active)) {
+    return { focusAttr: "", focusValue: "" };
+  }
+
+  const focusOwner = active.closest(
+    "[data-wf-focus-id], [data-profiler-focus-id]",
+  );
+  if (!focusOwner) return { focusAttr: "", focusValue: "" };
+
+  const focusAttr = focusOwner.hasAttribute("data-wf-focus-id")
+    ? "data-wf-focus-id"
+    : "data-profiler-focus-id";
+  return {
+    focusAttr,
+    focusValue: focusOwner.getAttribute(focusAttr) || "",
+  };
+}
+
+export function restoreProfilerFocusAndScroll(rootEl, savedState) {
+  if (!rootEl) return;
+  const wfViewport = rootEl.querySelector(".mageforge-wf-viewport");
+  if (wfViewport && wfViewport.isConnected && waterfallState.scrollLeft > 0) {
+    wfViewport.scrollLeft = waterfallState.scrollLeft;
+    waterfallState.scrollLeft = wfViewport.scrollLeft;
+  }
+
+  if (!savedState?.focusAttr || !savedState.focusValue) return;
+  const candidates = rootEl.querySelectorAll(`[${savedState.focusAttr}]`);
+  const match = [...candidates].find(
+    (el) => el.getAttribute(savedState.focusAttr) === savedState.focusValue,
+  );
+  if (match && !match.disabled) {
+    match.focus({ preventScroll: true });
+  }
+}
 
 function clampPct(value) {
   return Math.min(100, Math.max(0, value));
@@ -134,33 +179,6 @@ function buildBackendRow(nav) {
       { label: "Backend / FPC Wait", ms: nav.backendMs, color: segColor },
     ],
   };
-}
-
-function buildServerTimingSubRows(nav) {
-  const valid = (nav.serverTiming || [])
-    .filter((st) => st.duration > 0)
-    .slice(0, 4);
-  let cursorMs = nav.requestStartMs;
-
-  return valid.map((st, idx) => {
-    const startMs = Math.min(cursorMs, nav.responseStartMs);
-    const endMs = startMs + st.duration;
-    cursorMs = Math.min(endMs, nav.responseStartMs);
-    const desc = st.description ? ` (${st.description})` : "";
-    return {
-      key: `server-timing:${idx}`,
-      label: `↳ ${st.name}`,
-      dotColor: "blue",
-      isSubRow: true,
-      startMs,
-      endMs,
-      durationMs: st.duration,
-      callout: `${st.duration} ms`,
-      segments: [
-        { label: `${st.name}${desc}`, ms: st.duration, color: "blue" },
-      ],
-    };
-  });
 }
 
 function buildHtmlDownloadRow(nav) {
@@ -327,7 +345,6 @@ function collectRowsForScope(snap, scope) {
       buildDnsOnlyRow(nav),
       buildConnectOnlyRow(nav),
       buildBackendRow(nav),
-      ...buildServerTimingSubRows(nav),
       buildHtmlDownloadRow(nav),
     ];
   }
@@ -485,24 +502,37 @@ function buildZoomControlGroup(onChange) {
   const decBtn = document.createElement("button");
   decBtn.type = "button";
   decBtn.className = "mageforge-wf-ctrl-btn";
+  decBtn.dataset.wfFocusId = "zoom-dec";
   decBtn.textContent = "‹";
   decBtn.title = "Zoom out timeline";
 
   const zoomReadout = document.createElement("button");
   zoomReadout.type = "button";
   zoomReadout.className = "mageforge-wf-ctrl-btn is-readout";
+  zoomReadout.dataset.wfFocusId = "zoom-readout";
   zoomReadout.title = "Cycle horizontal zoom (1× / 2× / 4×)";
 
   const incBtn = document.createElement("button");
   incBtn.type = "button";
   incBtn.className = "mageforge-wf-ctrl-btn";
+  incBtn.dataset.wfFocusId = "zoom-inc";
   incBtn.textContent = "›";
   incBtn.title = "Zoom in timeline";
 
   const syncZoomButtons = () => {
+    const activeBefore = document.activeElement;
     decBtn.disabled = waterfallState.zoomIndex === 0;
     incBtn.disabled = waterfallState.zoomIndex >= ZOOM_STEPS.length - 1;
     zoomReadout.textContent = `${ZOOM_STEPS[waterfallState.zoomIndex]}×`;
+    if (waterfallState.zoomIndex === 0) {
+      waterfallState.scrollLeft = 0;
+    }
+    if (
+      (activeBefore === decBtn && decBtn.disabled) ||
+      (activeBefore === incBtn && incBtn.disabled)
+    ) {
+      zoomReadout.focus({ preventScroll: true });
+    }
   };
   syncZoomButtons();
 
@@ -551,6 +581,7 @@ function buildScopeControlGroup(hasLcp, onChange) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "mageforge-wf-ctrl-btn";
+    btn.dataset.wfFocusId = `scope:${key}`;
     btn.textContent = label;
     btn.onclick = (e) => {
       e.stopPropagation();
@@ -693,6 +724,7 @@ function attachRowInteractions(rowEl, row, rowSummary, callbacks) {
   rowEl.setAttribute("role", "button");
   rowEl.setAttribute("tabindex", "0");
   rowEl.dataset.rowKey = row.key;
+  rowEl.dataset.wfFocusId = `row:${row.key}`;
   rowEl.addEventListener("mouseenter", () =>
     callbacks.onHover(rowSummary, row.dotColor),
   );
@@ -717,11 +749,10 @@ function buildWaterfallRowEl(
   callbacks,
 ) {
   const rowEl = document.createElement("div");
-  rowEl.className =
-    "mageforge-wf-row" + (row.isSubRow ? " mageforge-wf-row--sub" : "");
+  rowEl.className = "mageforge-wf-row";
 
   const rowSummary = formatDetailLine(
-    row.label.replace(/^↳\s*/, ""),
+    row.label,
     row.startMs,
     row.endMs,
     row.durationMs,
@@ -836,6 +867,7 @@ function buildLegendStrip(items, onSelect) {
     const cell = document.createElement("button");
     cell.type = "button";
     cell.className = "mageforge-waterfall-legend-item is-interactive";
+    cell.dataset.wfFocusId = `legend:${item.targetKey}:${item.phaseKey || "root"}`;
     cell.onclick = (e) => {
       e.stopPropagation();
       if (item.targetKey) onSelect(item.targetKey, item.phaseKey || "");
@@ -950,6 +982,13 @@ export function buildWaterfallChartBody(snap) {
   viewport.className = "mageforge-wf-viewport";
   viewport.addEventListener("mouseleave", () =>
     setHoverDetail(defaultReadout, "cyan"),
+  );
+  viewport.addEventListener(
+    "scroll",
+    () => {
+      waterfallState.scrollLeft = viewport.scrollLeft;
+    },
+    { passive: true },
   );
 
   const zoomFactor = ZOOM_STEPS[waterfallState.zoomIndex] || 1;

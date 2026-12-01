@@ -12,6 +12,8 @@ import { getReadableSelector } from "../audits/highlight.js";
 import {
   buildWaterfallChartBody,
   buildWaterfallSectionHeader,
+  captureProfilerFocusAndScroll,
+  restoreProfilerFocusAndScroll,
 } from "./profiler-waterfall.js";
 
 function formatPayloadBytes(bytes) {
@@ -79,6 +81,7 @@ function attachBlockAttributionRow(card, targetEl, blockInfo) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "mageforge-finding-inspect-btn";
+    btn.dataset.wfFocusId = "lcp-inspect-block";
     btn.textContent = "Inspect Block";
     btn.onclick = (e) => {
       e.stopPropagation();
@@ -213,7 +216,9 @@ export function buildTtfbAndLcpSection(snap, buildEmptyNote) {
   const stageHost = document.createElement("div");
   stageHost.className = "mageforge-wf-stage-host";
   const refreshChartStage = () => {
+    const savedState = captureProfilerFocusAndScroll(stageHost);
     stageHost.replaceChildren(buildWaterfallChartBody(snap));
+    restoreProfilerFocusAndScroll(stageHost, savedState);
   };
 
   refreshChartStage();
