@@ -536,7 +536,7 @@ abstract class AbstractCommand extends Command
         $serverVars = filter_input_array(INPUT_SERVER) ?: [];
         $value = $serverVars[$name] ?? null;
 
-        if (!is_string($value)) {
+        if (!is_string($value) || $value === '') {
             return null;
         }
 

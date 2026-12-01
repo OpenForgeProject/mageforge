@@ -4,12 +4,20 @@ declare(strict_types=1);
 
 namespace OpenForgeProject\MageForge\Block;
 
+use Magento\Framework\App\Area;
 use Magento\Framework\App\Config\ScopeConfigInterface;
+use Magento\Framework\App\Filesystem\DirectoryList;
 use Magento\Framework\App\State;
+use Magento\Framework\Component\ComponentRegistrar;
+use Magento\Framework\Component\ComponentRegistrarInterface;
+use Magento\Framework\View\Design\ThemeInterface;
+use Magento\Framework\View\DesignInterface;
 use Magento\Framework\View\Element\Template;
 use Magento\Framework\View\Element\Template\Context;
 use OpenForgeProject\MageForge\Model\Config\Inspector as InspectorConfig;
+use OpenForgeProject\MageForge\Model\ThemeList;
 use OpenForgeProject\MageForge\Service\DeveloperAccessChecker;
+use OpenForgeProject\MageForge\Service\Inspector\OverrideTokenManager;
 
 /**
  * Block for MageForge Inspector
@@ -23,6 +31,11 @@ class Inspector extends Template
      * @param State $state
      * @param ScopeConfigInterface $scopeConfig
      * @param DeveloperAccessChecker $developerAccessChecker
+     * @param OverrideTokenManager $overrideTokenManager
+     * @param ThemeList $themeList
+     * @param ComponentRegistrarInterface $componentRegistrar
+     * @param DirectoryList $directoryList
+     * @param DesignInterface $design
      * @param array $data
      * @phpstan-param array<string, mixed> $data
      */
@@ -31,6 +44,11 @@ class Inspector extends Template
         private readonly State $state,
         private readonly ScopeConfigInterface $scopeConfig,
         private readonly DeveloperAccessChecker $developerAccessChecker,
+        private readonly OverrideTokenManager $overrideTokenManager,
+        private readonly ThemeList $themeList,
+        private readonly ComponentRegistrarInterface $componentRegistrar,
+        private readonly DirectoryList $directoryList,
+        private readonly DesignInterface $design,
         array $data = [],
     ) {
         parent::__construct($context, $data);
@@ -186,6 +204,109 @@ class Inspector extends Template
             InspectorConfig::SCOPE_STORE,
         );
         return is_string($value) && $value !== '' ? $value : InspectorConfig::DEFAULT_INSPECTOR_SHORTCUT;
+    }
+
+    /**
+     * Get URL for the 1-click template override endpoint
+     *
+     * @return string
+     */
+    public function getOverrideUrl(): string
+    {
+        return $this->getUrl('mageforge/inspector/override');
+    }
+
+    /**
+     * Get HMAC security token for 1-click template override requests
+     *
+     * @return string
+     */
+    public function getOverrideToken(): string
+    {
+        return $this->overrideTokenManager->generate();
+    }
+
+    /**
+     * Get normalized Magento root path on the server
+     *
+     * @return string
+     */
+    public function getMagentoRoot(): string
+    {
+        return rtrim(str_replace('\\', '/', $this->directoryList->getRoot()), '/');
+    }
+
+    /**
+     * Get currently active frontend theme code
+     *
+     * @return string
+     */
+    public function getActiveThemeCode(): string
+    {
+        /** @var ThemeInterface|null $theme */
+        $theme = $this->design->getDesignTheme();
+
+        return $theme instanceof ThemeInterface ? $theme->getCode() : '';
+    }
+
+    /**
+     * Get registered frontend themes as JSON metadata for the target theme selector
+     *
+     * Editable themes (outside vendor/, e.g. app/design/frontend/...) are sorted first.
+     *
+     * @return string
+     */
+    public function getFrontendThemesJson(): string
+    {
+        $root = $this->getMagentoRoot();
+        $editable = [];
+        $readOnly = [];
+
+        foreach ($this->themeList->getAllThemes() as $theme) {
+            if ($theme->getArea() !== Area::AREA_FRONTEND) {
+                continue;
+            }
+
+            $code = $theme->getCode();
+            if ($code === '') {
+                continue;
+            }
+
+            $fullPath = $theme->getFullPath();
+            $themePath = is_string($fullPath) && $fullPath !== ''
+                ? $this->componentRegistrar->getPath(ComponentRegistrar::THEME, $fullPath)
+                : null;
+            $relativePath = '';
+            if (is_string($themePath) && $themePath !== '') {
+                $normalizedPath = rtrim(str_replace('\\', '/', $themePath), '/');
+                $relativePath = $root !== '' && str_starts_with($normalizedPath, $root . '/')
+                    ? substr($normalizedPath, strlen($root) + 1)
+                    : $normalizedPath;
+            }
+
+            $isEditable = $relativePath !== '' && !str_starts_with($relativePath, 'vendor/');
+            $entry = [
+                'code' => $code,
+                'path' => $relativePath,
+                'editable' => $isEditable,
+            ];
+
+            if ($isEditable) {
+                $editable[$code] = $entry;
+            } else {
+                $readOnly[$code] = $entry;
+            }
+        }
+
+        ksort($editable);
+        ksort($readOnly);
+
+        $encoded = json_encode(
+            array_values([...$editable, ...$readOnly]),
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
+        );
+
+        return $encoded !== false ? $encoded : '[]';
     }
 
     /**
