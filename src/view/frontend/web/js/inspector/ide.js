@@ -100,6 +100,12 @@ export const ideMethods = {
     this.magentoRoot = (
       this.$el?.getAttribute("data-magento-root") || ""
     ).replace(/\/+$/, "");
+    this.detectedHostRoot = (
+      this.$el?.getAttribute("data-detected-host-root") || ""
+    ).replace(/\/+$/, "");
+    this.detectedExternalMappings = (
+      this.$el?.getAttribute("data-detected-external-mappings") || ""
+    ).trim();
     this.overrideUrl = this.$el?.getAttribute("data-override-url") || "";
     this.overrideToken = this.$el?.getAttribute("data-override-token") || "";
     this.activeThemeCode = this.$el?.getAttribute("data-active-theme") || "";
@@ -130,13 +136,13 @@ export const ideMethods = {
   },
 
   /**
-   * Load persisted IDE preferences from localStorage
+   * Load persisted IDE preferences from localStorage, falling back to auto-detected DDEV/container mounts
    */
   loadIdeSettings() {
     const defaults = {
       editor: "phpstorm",
-      hostRoot: "",
-      externalMappings: "",
+      hostRoot: this.detectedHostRoot || "",
+      externalMappings: this.detectedExternalMappings || "",
       customUrlPattern: "phpstorm://open?file={file}&line={line}",
     };
 
@@ -147,7 +153,13 @@ export const ideMethods = {
       const parsed = JSON.parse(stored);
       if (!parsed || typeof parsed !== "object") return defaults;
 
-      return this.normalizeIdeSettings(parsed, defaults);
+      const normalized = this.normalizeIdeSettings(parsed, defaults);
+      return {
+        ...normalized,
+        hostRoot: normalized.hostRoot || defaults.hostRoot,
+        externalMappings:
+          normalized.externalMappings || defaults.externalMappings,
+      };
     } catch {
       return defaults;
     }
@@ -303,6 +315,23 @@ export const ideMethods = {
     const normalized = (templatePath || "").replace(/\\/g, "/").trim();
     if (!normalized) {
       return { resolvedPath: "", unmappedReason: null, focusSelector: null };
+    }
+
+    const containerCandidate = isAbsolutePath(normalized)
+      ? normalized
+      : this.magentoRoot
+        ? `${this.magentoRoot}/${normalized.replace(/^\/+/, "")}`
+        : "";
+
+    if (containerCandidate) {
+      const subMountMapped = this.applyExternalPathMapping(containerCandidate);
+      if (subMountMapped) {
+        return {
+          resolvedPath: subMountMapped,
+          unmappedReason: null,
+          focusSelector: null,
+        };
+      }
     }
 
     const rootPrefix = this.magentoRoot ? `${this.magentoRoot}/` : "";
@@ -1069,15 +1098,23 @@ export const ideMethods = {
 
     const hostHint = document.createElement("div");
     hostHint.className = "mageforge-ide-hint";
-    hostHint.textContent = this.magentoRoot
-      ? `Server BP: ${this.magentoRoot} — leave empty only if PHP runs directly on your host.`
-      : "Absolute path to your Magento root directory on your local machine.";
+    hostHint.textContent = this.buildHostRootHintText();
 
     hostField.appendChild(hostLabel);
     hostField.appendChild(hostInput);
     hostField.appendChild(hostHint);
 
     return { hostField, hostInput };
+  },
+
+  buildHostRootHintText() {
+    if (this.detectedHostRoot) {
+      return `Auto-detected from container mount: ${this.detectedHostRoot} (Server BP: ${this.magentoRoot})`;
+    }
+    if (this.magentoRoot) {
+      return `Server BP: ${this.magentoRoot} — leave empty only if PHP runs directly on your host.`;
+    }
+    return "Absolute path to your Magento root directory on your local machine.";
   },
 
   /**

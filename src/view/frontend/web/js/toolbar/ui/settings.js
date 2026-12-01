@@ -31,28 +31,59 @@ function readInspectorEnvironment() {
   const serverRoot = (
     inspectorRoot?.getAttribute("data-magento-root") || ""
   ).replace(/\/+$/, "");
+  const detectedHostRoot = (
+    inspectorRoot?.getAttribute("data-detected-host-root") || ""
+  ).replace(/\/+$/, "");
+  const detectedExternalMappings = (
+    inspectorRoot?.getAttribute("data-detected-external-mappings") || ""
+  ).trim();
   const rawThemes = parseJsonSafe(
     inspectorRoot?.getAttribute("data-themes"),
     [],
   );
   const themes = Array.isArray(rawThemes) ? rawThemes : [];
   const activeTheme = inspectorRoot?.getAttribute("data-active-theme") || "";
-  return { serverRoot, themes, activeTheme };
+  return {
+    serverRoot,
+    detectedHostRoot,
+    detectedExternalMappings,
+    themes,
+    activeTheme,
+  };
 }
 
-function loadStoredIdePrefs() {
+function loadStoredIdePrefs(
+  detectedHostRoot = "",
+  detectedExternalMappings = "",
+) {
   const defaults = {
     editor: "phpstorm",
-    hostRoot: "",
-    externalMappings: "",
+    hostRoot: detectedHostRoot,
+    externalMappings: detectedExternalMappings,
     customUrlPattern: "phpstorm://open?file={file}&line={line}",
   };
   try {
     const raw = parseJsonSafe(localStorage.getItem(IDE_STORAGE_KEY), null);
-    return raw && typeof raw === "object" ? { ...defaults, ...raw } : defaults;
+    if (!raw || typeof raw !== "object") return defaults;
+    return {
+      ...defaults,
+      ...raw,
+      hostRoot: raw.hostRoot || defaults.hostRoot,
+      externalMappings: raw.externalMappings || defaults.externalMappings,
+    };
   } catch (_) {
     return defaults;
   }
+}
+
+function formatSettingsHostRootHint(serverRoot, detectedHostRoot) {
+  if (detectedHostRoot) {
+    return `Auto-detected from container mount: ${detectedHostRoot} (Server BP: ${serverRoot})`;
+  }
+  if (serverRoot) {
+    return `Detected Server BP: ${serverRoot}`;
+  }
+  return "Absolute path to your Magento root directory on your host machine.";
 }
 
 function resolveStoredTargetTheme(themes, activeTheme) {
@@ -366,8 +397,17 @@ export const settingsMethods = {
     heading.textContent = "IDE & 1-Click Template Override";
     card.appendChild(heading);
 
-    const { serverRoot, themes, activeTheme } = readInspectorEnvironment();
-    const ideSettings = loadStoredIdePrefs();
+    const {
+      serverRoot,
+      detectedHostRoot,
+      detectedExternalMappings,
+      themes,
+      activeTheme,
+    } = readInspectorEnvironment();
+    const ideSettings = loadStoredIdePrefs(
+      detectedHostRoot,
+      detectedExternalMappings,
+    );
     const selectedTheme = resolveStoredTargetTheme(themes, activeTheme);
 
     let themeSelect = null;
@@ -391,9 +431,7 @@ export const settingsMethods = {
       label: "Host Magento Root Path (Docker / DDEV / Warden)",
       value: ideSettings.hostRoot,
       placeholder: "e.g. /Users/you/projects/shop/magento",
-      hint: serverRoot
-        ? `Detected Server BP: ${serverRoot}`
-        : "Absolute path to your Magento root directory on your host machine.",
+      hint: formatSettingsHostRootHint(serverRoot, detectedHostRoot),
     });
     card.appendChild(hostField);
 
