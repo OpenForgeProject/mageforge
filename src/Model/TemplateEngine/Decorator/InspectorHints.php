@@ -55,9 +55,10 @@ class InspectorHints implements TemplateEngineInterface
      * Quote-aware pattern matching individual HTML attributes inside an opening tag.
      *
      * Group 1 captures each attribute name while consuming any quoted or unquoted
-     * attribute value so `data-mageforge-id=` mentions inside quoted values are ignored.
+     * attribute value (including `/` in unquoted URLs per HTML5 § 13.2.5.38) so
+     * `data-mageforge-id` substrings inside attribute values are ignored.
      */
-    private const ATTR_REGEX = '/([^\s=\/>"\']++)(?:\s*+=\s*+(?:"[^"]*+"|\'[^\']*+\'|[^\s\/>]*+))?/s';
+    private const ATTR_REGEX = '/([^\s=\/>"\']++)(?:\s*+=\s*+(?:"[^"]*+"|\'[^\']*+\'|[^\s>]*+))?/s';
 
     /**
      * @var string

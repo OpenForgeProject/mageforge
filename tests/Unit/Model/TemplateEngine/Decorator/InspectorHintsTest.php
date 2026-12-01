@@ -355,4 +355,18 @@ class InspectorHintsTest extends TestCase
 
         $this->assertSame($alreadyAnnotated, $result);
     }
+
+    public function testRenderAnnotatesRootElementWhenUnquotedUrlContainsMageforgeAttributeName(): void
+    {
+        $markup = '<a href=/data-mageforge-id class=card>Link</a>';
+        $block = $this->createBlock();
+        $this->subject->method('render')->willReturn($markup);
+        $this->random->method('getRandomString')->willReturn('unquotedurl');
+
+        $inspector = $this->createInspectorHints();
+        $result = $inspector->render($block, '/var/www/html/link.phtml');
+
+        $this->assertStringStartsWith('<a data-mageforge-id="mageforge-unquotedurl"', $result);
+        $this->assertStringContainsString('href=/data-mageforge-id class=card>Link</a>', $result);
+    }
 }
