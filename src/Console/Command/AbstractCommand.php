@@ -533,8 +533,8 @@ abstract class AbstractCommand extends Command
             return null;
         }
 
-        /** @var mixed $value */
-        $value = filter_input(INPUT_SERVER, $name);
+        $serverVars = filter_input_array(INPUT_SERVER) ?: [];
+        $value = $serverVars[$name] ?? null;
 
         if (!is_string($value) || $value === '') {
             return null;
