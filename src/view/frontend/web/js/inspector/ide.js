@@ -2,10 +2,48 @@
  * MageForge Inspector - 1-Click Template Override & Open in IDE
  */
 
-import { blockDataMap } from "./blockData.js";
-
 const IDE_STORAGE_KEY = "mageforge_inspector_ide_settings";
 const THEME_STORAGE_KEY = "mageforge_inspector_target_theme";
+
+const CONTAINER_PATH_PREFIXES = [
+  "/var/www",
+  "/srv/",
+  "/app/",
+  "/opt/",
+  "/workspace",
+];
+
+/**
+ * Percent-encode path segments while preserving "/" and Windows drive prefixes (e.g. "C:")
+ * so "#", "?", "%", spaces, and colons inside directory/file names never break IDE URLs.
+ */
+function encodeIdeFilePath(filePath) {
+  const normalized = (filePath || "").replace(/\\/g, "/").replace(/^\/+/, "");
+  return normalized
+    .split("/")
+    .map((segment, index) => {
+      if (index === 0 && /^[A-Za-z]:$/.test(segment)) {
+        return segment;
+      }
+      return encodeURIComponent(segment);
+    })
+    .join("/");
+}
+
+function isAbsolutePath(filePath) {
+  if (!filePath) return false;
+  const normalized = filePath.replace(/\\/g, "/");
+  return normalized.startsWith("/") || /^[A-Za-z]:\//.test(normalized);
+}
+
+function isContainerPath(filePath) {
+  if (!filePath) return false;
+  const normalized = filePath.replace(/\\/g, "/");
+  return CONTAINER_PATH_PREFIXES.some(
+    (prefix) =>
+      normalized === prefix.replace(/\/$/, "") || normalized.startsWith(prefix),
+  );
+}
 
 const IDE_PRESETS = {
   phpstorm: {
@@ -16,22 +54,21 @@ const IDE_PRESETS = {
   vscode: {
     label: "VS Code",
     buildUrl: (file, line) =>
-      `vscode://file/${encodeURI(file.replace(/^\/+/, ""))}:${line}`,
+      `vscode://file/${encodeIdeFilePath(file)}:${line}`,
   },
   cursor: {
     label: "Cursor",
     buildUrl: (file, line) =>
-      `cursor://file/${encodeURI(file.replace(/^\/+/, ""))}:${line}`,
+      `cursor://file/${encodeIdeFilePath(file)}:${line}`,
   },
   zed: {
     label: "Zed",
-    buildUrl: (file, line) =>
-      `zed://file/${encodeURI(file.replace(/^\/+/, ""))}:${line}`,
+    buildUrl: (file, line) => `zed://file/${encodeIdeFilePath(file)}:${line}`,
   },
   sublime: {
     label: "Sublime Text",
     buildUrl: (file, line) =>
-      `subl://open?url=${encodeURIComponent("file://" + (file.startsWith("/") ? file : "/" + file))}&line=${line}`,
+      `subl://open?url=${encodeURIComponent(`file:///${encodeIdeFilePath(file)}`)}&line=${line}`,
   },
   custom: {
     label: "Custom URL",
@@ -42,14 +79,6 @@ const IDE_PRESETS = {
         .replaceAll("{line}", String(line)),
   },
 };
-
-const CONTAINER_PATH_PREFIXES = [
-  "/var/www",
-  "/srv/",
-  "/app/",
-  "/opt/",
-  "/workspace",
-];
 
 export const ideMethods = {
   /**
@@ -68,9 +97,11 @@ export const ideMethods = {
 
     this.ideSettings = this.loadIdeSettings();
     this.selectedOverrideTheme = this.resolveInitialTargetTheme();
+    this.createdOverrides = new Map();
     this.ideSettingsOpen = false;
     this.ideStatusMessage = null;
     this.pendingIdeOpenPath = null;
+    this.pendingIdeFocusSelector = null;
     this.isOverridingTemplate = false;
   },
 
@@ -93,6 +124,7 @@ export const ideMethods = {
     const defaults = {
       editor: "phpstorm",
       hostRoot: "",
+      externalMappings: "",
       customUrlPattern: "phpstorm://open?file={file}&line={line}",
     };
 
@@ -103,34 +135,42 @@ export const ideMethods = {
       const parsed = JSON.parse(stored);
       if (!parsed || typeof parsed !== "object") return defaults;
 
-      return {
-        editor: IDE_PRESETS[parsed.editor] ? parsed.editor : defaults.editor,
-        hostRoot:
-          typeof parsed.hostRoot === "string"
-            ? parsed.hostRoot.trim().replace(/[\\/]+$/, "")
-            : "",
-        customUrlPattern:
-          typeof parsed.customUrlPattern === "string" &&
-          parsed.customUrlPattern.trim() !== ""
-            ? parsed.customUrlPattern.trim()
-            : defaults.customUrlPattern,
-      };
+      return this.normalizeIdeSettings(parsed, defaults);
     } catch {
       return defaults;
     }
   },
 
   /**
+   * Normalize raw settings object with safe fallbacks
+   */
+  normalizeIdeSettings(raw, defaults) {
+    const fallbackPattern =
+      defaults?.customUrlPattern || "phpstorm://open?file={file}&line={line}";
+
+    return {
+      editor: IDE_PRESETS[raw.editor] ? raw.editor : "phpstorm",
+      hostRoot:
+        typeof raw.hostRoot === "string"
+          ? raw.hostRoot.trim().replace(/[\\/]+$/, "")
+          : "",
+      externalMappings:
+        typeof raw.externalMappings === "string"
+          ? raw.externalMappings.trim()
+          : "",
+      customUrlPattern:
+        typeof raw.customUrlPattern === "string" &&
+        raw.customUrlPattern.trim() !== ""
+          ? raw.customUrlPattern.trim()
+          : fallbackPattern,
+    };
+  },
+
+  /**
    * Save IDE preferences to localStorage
    */
   saveIdeSettings(settings) {
-    this.ideSettings = {
-      editor: IDE_PRESETS[settings.editor] ? settings.editor : "phpstorm",
-      hostRoot: (settings.hostRoot || "").trim().replace(/[\\/]+$/, ""),
-      customUrlPattern:
-        (settings.customUrlPattern || "").trim() ||
-        "phpstorm://open?file={file}&line={line}",
-    };
+    this.ideSettings = this.normalizeIdeSettings(settings);
 
     try {
       window.localStorage.setItem(
@@ -189,71 +229,177 @@ export const ideMethods = {
    * Detect whether the PHP server root looks like a Docker/DDEV/Warden container path
    */
   isServerContainerPath() {
-    if (!this.magentoRoot) return false;
-    const normalized = this.magentoRoot.replace(/\\/g, "/");
-    return CONTAINER_PATH_PREFIXES.some(
-      (prefix) =>
-        normalized === prefix.replace(/\/$/, "") ||
-        normalized.startsWith(prefix),
-    );
+    return isContainerPath(this.magentoRoot);
   },
 
   /**
-   * Resolve full host filesystem path for a Magento-relative file path
+   * Parse configured external container=host path mappings (longest container prefix first)
    */
-  resolveHostFilePath(relativePath) {
-    const cleanRel = (relativePath || "")
-      .replace(/\\/g, "/")
-      .replace(/^\/+/, "");
+  parseExternalPathMappings() {
+    const raw = this.ideSettings?.externalMappings || "";
+    if (!raw) return [];
+
+    return raw
+      .split(/[\n,]+/)
+      .map((entry) => {
+        const idx = entry.indexOf("=");
+        if (idx <= 0) return null;
+        const from = entry
+          .slice(0, idx)
+          .trim()
+          .replace(/\\/g, "/")
+          .replace(/\/+$/, "");
+        const to = entry
+          .slice(idx + 1)
+          .trim()
+          .replace(/\\/g, "/")
+          .replace(/\/+$/, "");
+        return from && to ? { from, to } : null;
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.from.length - a.from.length);
+  },
+
+  /**
+   * Map an external container path using configured container=host prefixes when available
+   */
+  applyExternalPathMapping(normalizedPath) {
+    for (const { from, to } of this.parseExternalPathMappings()) {
+      if (normalizedPath === from) return to;
+      if (normalizedPath.startsWith(`${from}/`)) {
+        return `${to}${normalizedPath.slice(from.length)}`;
+      }
+    }
+    return null;
+  },
+
+  /**
+   * Resolve template path to a host path or report why container mapping is required
+   */
+  resolveIdeTargetPath(templatePath) {
+    const normalized = (templatePath || "").replace(/\\/g, "/").trim();
+    if (!normalized) {
+      return { resolvedPath: "", unmappedReason: null, focusSelector: null };
+    }
+
+    const rootPrefix = this.magentoRoot ? `${this.magentoRoot}/` : "";
+    if (rootPrefix && normalized.startsWith(rootPrefix)) {
+      return this.resolveRelativeMagentoPath(
+        normalized.slice(rootPrefix.length),
+      );
+    }
+
+    if (isAbsolutePath(normalized)) {
+      return this.resolveExternalAbsolutePath(normalized);
+    }
+
+    return this.resolveRelativeMagentoPath(normalized);
+  },
+
+  /**
+   * Resolve a Magento-root-relative path using hostRoot or server magentoRoot
+   */
+  resolveRelativeMagentoPath(relativePath) {
+    const cleanRel = relativePath.replace(/^\/+/, "");
+    if (!this.ideSettings.hostRoot && this.isServerContainerPath()) {
+      return {
+        resolvedPath: this.magentoRoot
+          ? `${this.magentoRoot}/${cleanRel}`
+          : cleanRel,
+        unmappedReason: `Container path (${this.magentoRoot}) detected. Enter your host Magento root path below once to open files in your IDE.`,
+        focusSelector: ".mageforge-ide-host-input",
+      };
+    }
+
     const baseRoot = (this.ideSettings.hostRoot || this.magentoRoot || "")
       .replace(/\\/g, "/")
       .replace(/\/+$/, "");
 
-    if (!baseRoot) {
-      return cleanRel;
-    }
-
-    return `${baseRoot}/${cleanRel}`;
+    return {
+      resolvedPath: baseRoot ? `${baseRoot}/${cleanRel}` : cleanRel,
+      unmappedReason: null,
+      focusSelector: null,
+    };
   },
 
   /**
-   * Build editor protocol URL for a Magento-relative file path
+   * Resolve an absolute path outside the Magento root, preserving host paths directly
    */
-  buildIdeUrl(relativePath, line = 1) {
+  resolveExternalAbsolutePath(normalizedPath) {
+    const mapped = this.applyExternalPathMapping(normalizedPath);
+    if (mapped) {
+      return {
+        resolvedPath: mapped,
+        unmappedReason: null,
+        focusSelector: null,
+      };
+    }
+
+    if (isContainerPath(normalizedPath)) {
+      return {
+        resolvedPath: normalizedPath,
+        unmappedReason: `External container path (${normalizedPath}) is outside Magento root. Add a container=host mapping below to open it in your IDE.`,
+        focusSelector: ".mageforge-ide-external-map-input",
+      };
+    }
+
+    return {
+      resolvedPath: normalizedPath,
+      unmappedReason: null,
+      focusSelector: null,
+    };
+  },
+
+  /**
+   * Resolve full host filesystem path for display/URL building
+   */
+  resolveHostFilePath(templatePath) {
+    return this.resolveIdeTargetPath(templatePath).resolvedPath;
+  },
+
+  /**
+   * Build editor protocol URL for a template path
+   */
+  buildIdeUrl(templatePath, line = 1) {
     const preset = IDE_PRESETS[this.ideSettings.editor] || IDE_PRESETS.phpstorm;
-    const fullPath = this.resolveHostFilePath(relativePath);
+    const fullPath = this.resolveHostFilePath(templatePath);
 
     return preset.buildUrl(
       fullPath,
       line,
       this.ideSettings.customUrlPattern,
-      relativePath,
+      templatePath,
     );
   },
 
   /**
-   * Trigger OS protocol handler via synthetic anchor click so active page state/WebSockets stay intact
+   * Trigger OS protocol handler via synthetic anchor click without bubbling to picker document handlers
    */
-  openTemplateInIde(relativePath, element) {
-    if (!relativePath) return;
+  openTemplateInIde(templatePath) {
+    if (!templatePath) return;
 
-    // Guard against opening an unmapped container path (e.g. /var/www/html) on the host OS
-    if (!this.ideSettings.hostRoot && this.isServerContainerPath()) {
+    const { unmappedReason, focusSelector } =
+      this.resolveIdeTargetPath(templatePath);
+    if (unmappedReason) {
       this.ideSettingsOpen = true;
-      this.pendingIdeOpenPath = relativePath;
+      this.pendingIdeOpenPath = templatePath;
+      this.pendingIdeFocusSelector = focusSelector;
       this.ideStatusMessage = {
         type: "warning",
-        text: `Container path (${this.magentoRoot}) detected. Enter your host Magento root path below once to open files in your IDE.`,
+        text: unmappedReason,
       };
-      this.refreshCurrentBadge(element);
+      this.refreshCurrentBadge();
       return;
     }
 
-    const url = this.buildIdeUrl(relativePath, 1);
+    const url = this.buildIdeUrl(templatePath, 1);
     const link = document.createElement("a");
     link.href = url;
     link.rel = "noopener noreferrer";
     link.style.display = "none";
+    link.addEventListener("click", (event) => {
+      event.stopPropagation();
+    });
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -275,35 +421,100 @@ export const ideMethods = {
   },
 
   /**
+   * Record a created/confirmed override target path without mutating rendered block metadata
+   */
+  recordCreatedOverride(renderedTemplate, themeCode, targetPath) {
+    if (!renderedTemplate || !themeCode || !targetPath) return;
+    if (!this.createdOverrides) {
+      this.createdOverrides = new Map();
+    }
+    this.createdOverrides.set(`${renderedTemplate}::${themeCode}`, targetPath);
+  },
+
+  /**
+   * Look up a session-recorded override path for the given template and target theme
+   */
+  getRecordedOverridePath(renderedTemplate, themeCode) {
+    if (!renderedTemplate || !themeCode || !this.createdOverrides) {
+      return null;
+    }
+    return (
+      this.createdOverrides.get(`${renderedTemplate}::${themeCode}`) || null
+    );
+  },
+
+  /**
+   * Return the element currently displayed in the active Inspector badge, if any
+   */
+  getDisplayedBadgeElement() {
+    if (
+      !this.isOpen ||
+      !this.infoBadge ||
+      this.infoBadge.style.display === "none"
+    ) {
+      return null;
+    }
+    return (
+      this.selectedElement ||
+      this.hoveredElement ||
+      this.infoBadge._currentElement ||
+      null
+    );
+  },
+
+  /**
+   * Check whether the given element is still the active element shown in the badge
+   */
+  isElementCurrentlyActive(element) {
+    return Boolean(element) && this.getDisplayedBadgeElement() === element;
+  },
+
+  /**
    * Execute 1-click template override via backend controller and open resulting file in IDE
    */
   async triggerTemplateOverride(data, element) {
-    if (!this.canTriggerOverride(data, element)) {
+    if (!this.canTriggerOverride(data)) {
       return;
     }
 
+    const requestedTemplate = data.template;
+    const requestedTheme = this.selectedOverrideTheme;
+
     this.isOverridingTemplate = true;
     this.ideStatusMessage = null;
-    this.refreshCurrentBadge(element);
+    this.refreshCurrentBadge();
 
     try {
-      const payload = await this.sendOverrideRequest(data.template);
-      this.handleOverrideResponse(payload, element);
+      const payload = await this.sendOverrideRequest(
+        requestedTemplate,
+        requestedTheme,
+      );
+      this.recordCreatedOverride(
+        requestedTemplate,
+        payload.themeCode || requestedTheme,
+        payload.targetPath,
+      );
+
+      if (this.isElementCurrentlyActive(element)) {
+        this.handleOverrideResponse(payload);
+      }
     } catch (error) {
-      this.ideStatusMessage = {
-        type: "error",
-        text: error?.message || "Network error while creating override.",
-      };
+      if (this.isElementCurrentlyActive(element)) {
+        this.ideStatusMessage = {
+          type: "error",
+          text: error?.message || "Network error while creating override.",
+        };
+      }
     } finally {
       this.isOverridingTemplate = false;
-      this.refreshCurrentBadge(element);
+      this.refreshCurrentBadge();
     }
   },
 
   /**
    * Validate preconditions before sending an override request
    */
-  canTriggerOverride(data, element) {
+  canTriggerOverride(data) {
     if (
       this.isOverridingTemplate ||
       !data?.template ||
@@ -317,7 +528,7 @@ export const ideMethods = {
         type: "error",
         text: "Override endpoint is not configured.",
       };
-      this.refreshCurrentBadge(element);
+      this.refreshCurrentBadge();
       return false;
     }
 
@@ -327,7 +538,7 @@ export const ideMethods = {
   /**
    * Send POST request to the MageForge Inspector override endpoint
    */
-  async sendOverrideRequest(template) {
+  async sendOverrideRequest(template, theme) {
     const response = await window.fetch(this.overrideUrl, {
       method: "POST",
       credentials: "same-origin",
@@ -339,7 +550,7 @@ export const ideMethods = {
       },
       body: JSON.stringify({
         template,
-        theme: this.selectedOverrideTheme,
+        theme,
       }),
     });
 
@@ -355,11 +566,9 @@ export const ideMethods = {
   },
 
   /**
-   * Update local DOM metadata and open the overridden template in IDE
+   * Show status message and open the newly created override file in IDE
    */
-  handleOverrideResponse(payload, element) {
-    this.applyOverridePathToElement(element, payload.targetPath);
-
+  handleOverrideResponse(payload) {
     const editorLabel = IDE_PRESETS[this.ideSettings.editor]?.label || "IDE";
     const actionLabel = payload.created
       ? `Override created in ${payload.themeCode}`
@@ -370,62 +579,24 @@ export const ideMethods = {
       text: `${actionLabel} — opening in ${editorLabel}…`,
     };
 
-    this.openTemplateInIde(payload.targetPath, element);
+    this.openTemplateInIde(payload.targetPath);
   },
 
   /**
-   * Update in-memory WeakMap and DOM attribute so the new override path is reflected immediately
+   * Rebuild the currently displayed badge and focus pending settings input if requested
    */
-  applyOverridePathToElement(element, newTargetPath) {
-    if (!element || !newTargetPath) return;
-
-    const cached = blockDataMap.get(element);
-    if (cached) {
-      cached.template = newTargetPath;
-      cached.override = "1";
-      cached.isOverride = true;
-    }
-
-    const block = this.findBlockForElement(element);
-    const blockRoot =
-      block?.elements?.[0] ||
-      (element.hasAttribute("data-mageforge-block")
-        ? element
-        : element.closest("[data-mageforge-block]"));
-
-    if (blockRoot) {
-      try {
-        const raw = blockRoot.getAttribute("data-mageforge-block");
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          parsed.template = newTargetPath;
-          parsed.override = "1";
-          blockRoot.setAttribute(
-            "data-mageforge-block",
-            JSON.stringify(parsed),
-          );
-        }
-      } catch {
-        // Ignore malformed attribute JSON
-      }
-    }
-  },
-
-  /**
-   * Rebuild the active badge and focus Host Path input if settings were opened for container setup
-   */
-  refreshCurrentBadge(element) {
-    const target = element || this.selectedElement || this.hoveredElement;
+  refreshCurrentBadge() {
+    const target = this.getDisplayedBadgeElement();
     if (!target) return;
 
     this.buildBadgeContent(target);
 
     if (this.ideSettingsOpen && this.pendingIdeOpenPath && this.infoBadge) {
-      const hostInput = this.infoBadge.querySelector(
-        ".mageforge-ide-host-input",
-      );
-      if (hostInput) {
-        hostInput.focus();
+      const selector =
+        this.pendingIdeFocusSelector || ".mageforge-ide-host-input";
+      const inputEl = this.infoBadge.querySelector(selector);
+      if (inputEl) {
+        inputEl.focus();
       }
     }
   },
@@ -444,13 +615,16 @@ export const ideMethods = {
       data.template,
       selectedThemeObj,
     );
+    const recordedOverridePath = this.getRecordedOverridePath(
+      data.template,
+      this.selectedOverrideTheme,
+    );
     const editorLabel =
       IDE_PRESETS[this.ideSettings?.editor]?.label || "PhpStorm";
 
     container.appendChild(
       this.createTemplateHeaderRow(
         data,
-        element,
         selectedThemeObj,
         inSelectedTheme,
         editorLabel,
@@ -463,6 +637,7 @@ export const ideMethods = {
         element,
         editableThemes,
         inSelectedTheme,
+        recordedOverridePath,
         editorLabel,
       ),
     );
@@ -475,7 +650,7 @@ export const ideMethods = {
     }
 
     if (this.ideSettingsOpen) {
-      container.appendChild(this.createIdeSettingsPanel(element));
+      container.appendChild(this.createIdeSettingsPanel());
     }
 
     return container;
@@ -486,7 +661,6 @@ export const ideMethods = {
    */
   createTemplateHeaderRow(
     data,
-    element,
     selectedThemeObj,
     inSelectedTheme,
     editorLabel,
@@ -518,8 +692,9 @@ export const ideMethods = {
       this.ideSettingsOpen = !this.ideSettingsOpen;
       if (!this.ideSettingsOpen) {
         this.pendingIdeOpenPath = null;
+        this.pendingIdeFocusSelector = null;
       }
-      this.refreshCurrentBadge(element);
+      this.refreshCurrentBadge();
     };
 
     headerRow.appendChild(titleGroup);
@@ -529,7 +704,7 @@ export const ideMethods = {
   },
 
   /**
-   * Build status pill indicating whether the template is a module default or theme override
+   * Build status pill indicating whether the rendered template is a module default or theme override
    */
   createTemplateStatusPill(data, selectedThemeObj, inSelectedTheme) {
     const statusPill = document.createElement("span");
@@ -561,6 +736,7 @@ export const ideMethods = {
     element,
     editableThemes,
     inSelectedTheme,
+    recordedOverridePath,
     editorLabel,
   ) {
     const actionsBar = document.createElement("div");
@@ -576,14 +752,12 @@ export const ideMethods = {
       e.preventDefault();
       e.stopPropagation();
       this.ideStatusMessage = null;
-      this.openTemplateInIde(data.template, element);
+      this.openTemplateInIde(data.template);
     };
     actionsBar.appendChild(openBtn);
 
     if (this.frontendThemes.length > 0) {
-      actionsBar.appendChild(
-        this.createTargetThemeSelect(editableThemes, element),
-      );
+      actionsBar.appendChild(this.createTargetThemeSelect(editableThemes));
     }
 
     actionsBar.appendChild(
@@ -592,6 +766,7 @@ export const ideMethods = {
         element,
         editableThemes,
         inSelectedTheme,
+        recordedOverridePath,
         editorLabel,
       ),
     );
@@ -602,7 +777,7 @@ export const ideMethods = {
   /**
    * Build dropdown selector for choosing the target override theme
    */
-  createTargetThemeSelect(editableThemes, element) {
+  createTargetThemeSelect(editableThemes) {
     const themeSelect = document.createElement("select");
     themeSelect.className = "mageforge-ide-select mageforge-theme-select";
     themeSelect.title = "Target theme for 1-Click Override";
@@ -623,7 +798,7 @@ export const ideMethods = {
       e.stopPropagation();
       this.setSelectedOverrideTheme(e.target.value);
       this.ideStatusMessage = null;
-      this.refreshCurrentBadge(element);
+      this.refreshCurrentBadge();
     };
 
     return themeSelect;
@@ -657,6 +832,7 @@ export const ideMethods = {
     element,
     editableThemes,
     inSelectedTheme,
+    recordedOverridePath,
     editorLabel,
   ) {
     const overrideBtn = document.createElement("button");
@@ -681,7 +857,20 @@ export const ideMethods = {
       overrideBtn.disabled = true;
       overrideBtn.classList.add("is-overridden");
       overrideBtn.textContent = "✓ Overridden";
-      overrideBtn.title = `Already overridden in ${this.selectedOverrideTheme}`;
+      overrideBtn.title = `Rendered from ${this.selectedOverrideTheme}`;
+      return overrideBtn;
+    }
+
+    if (recordedOverridePath) {
+      overrideBtn.classList.add("is-overridden");
+      overrideBtn.textContent = "↗ Open Override";
+      overrideBtn.title = `Open ${this.resolveHostFilePath(recordedOverridePath)} in ${editorLabel}`;
+      overrideBtn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.ideStatusMessage = null;
+        this.openTemplateInIde(recordedOverridePath);
+      };
       return overrideBtn;
     }
 
@@ -735,13 +924,15 @@ export const ideMethods = {
   /**
    * Build the inline browser-persisted IDE & Host Path configuration panel
    */
-  createIdeSettingsPanel(element) {
+  createIdeSettingsPanel() {
     const panel = document.createElement("div");
     panel.className = "mageforge-ide-settings-panel";
     panel.onclick = (e) => e.stopPropagation();
 
     const { editorField, editorSelect } = this.createIdeEditorField();
     const { hostField, hostInput } = this.createIdeHostRootField();
+    const { externalField, externalInput } =
+      this.createIdeExternalMappingsField();
     const { customField, customInput } = this.createIdeCustomPatternField();
 
     editorSelect.onchange = () => {
@@ -753,8 +944,8 @@ export const ideMethods = {
       this.applyIdeSettingsForm(
         editorSelect.value,
         hostInput.value,
+        externalInput.value,
         customInput.value,
-        element,
       );
     };
 
@@ -766,29 +957,35 @@ export const ideMethods = {
       }
     };
     hostInput.addEventListener("keydown", handleEnterKey);
+    externalInput.addEventListener("keydown", handleEnterKey);
     customInput.addEventListener("keydown", handleEnterKey);
 
     panel.appendChild(editorField);
     panel.appendChild(hostField);
+    panel.appendChild(externalField);
     panel.appendChild(customField);
-    panel.appendChild(this.createIdeSettingsButtons(submitSettings, element));
+    panel.appendChild(this.createIdeSettingsButtons(submitSettings));
 
     return panel;
   },
 
   /**
-   * Build Editor / IDE select field
+   * Build Editor / IDE select field with explicit label association
    */
   createIdeEditorField() {
     const editorField = document.createElement("div");
     editorField.className = "mageforge-ide-field";
 
+    const selectId = "mageforge-ide-editor-select";
     const editorLabel = document.createElement("label");
     editorLabel.className = "mageforge-ide-label";
+    editorLabel.htmlFor = selectId;
     editorLabel.textContent = "Editor / IDE";
 
     const editorSelect = document.createElement("select");
+    editorSelect.id = selectId;
     editorSelect.className = "mageforge-ide-select";
+    editorSelect.setAttribute("aria-label", "Editor / IDE");
     Object.entries(IDE_PRESETS).forEach(([key, preset]) => {
       const opt = document.createElement("option");
       opt.value = key;
@@ -810,11 +1007,14 @@ export const ideMethods = {
     const hostField = document.createElement("div");
     hostField.className = "mageforge-ide-field";
 
+    const inputId = "mageforge-ide-host-root-input";
     const hostLabel = document.createElement("label");
     hostLabel.className = "mageforge-ide-label";
+    hostLabel.htmlFor = inputId;
     hostLabel.textContent = "Host Magento Root Path (for Docker / DDEV)";
 
     const hostInput = document.createElement("input");
+    hostInput.id = inputId;
     hostInput.type = "text";
     hostInput.className = "mageforge-ide-input mageforge-ide-host-input";
     hostInput.value = this.ideSettings.hostRoot || "";
@@ -837,6 +1037,39 @@ export const ideMethods = {
   },
 
   /**
+   * Build optional External Container Path Mappings field for paths outside Magento root
+   */
+  createIdeExternalMappingsField() {
+    const externalField = document.createElement("div");
+    externalField.className = "mageforge-ide-field";
+
+    const inputId = "mageforge-ide-external-map-input";
+    const externalLabel = document.createElement("label");
+    externalLabel.className = "mageforge-ide-label";
+    externalLabel.htmlFor = inputId;
+    externalLabel.textContent = "External Container Path Mappings (optional)";
+
+    const externalInput = document.createElement("input");
+    externalInput.id = inputId;
+    externalInput.type = "text";
+    externalInput.className =
+      "mageforge-ide-input mageforge-ide-external-map-input";
+    externalInput.value = this.ideSettings.externalMappings || "";
+    externalInput.placeholder = "e.g. /var/www/packages=/Users/you/packages";
+
+    const externalHint = document.createElement("div");
+    externalHint.className = "mageforge-ide-hint";
+    externalHint.textContent =
+      "Comma-separated container=host prefixes for templates mounted outside Magento root.";
+
+    externalField.appendChild(externalLabel);
+    externalField.appendChild(externalInput);
+    externalField.appendChild(externalHint);
+
+    return { externalField, externalInput };
+  },
+
+  /**
    * Build Custom URL Pattern input field
    */
   createIdeCustomPatternField() {
@@ -845,12 +1078,15 @@ export const ideMethods = {
     customField.style.display =
       this.ideSettings.editor === "custom" ? "block" : "none";
 
+    const inputId = "mageforge-ide-custom-pattern-input";
     const customLabel = document.createElement("label");
     customLabel.className = "mageforge-ide-label";
+    customLabel.htmlFor = inputId;
     customLabel.textContent =
       "Custom URL Pattern ({file}, {relativeFile}, {line})";
 
     const customInput = document.createElement("input");
+    customInput.id = inputId;
     customInput.type = "text";
     customInput.className = "mageforge-ide-input";
     customInput.value = this.ideSettings.customUrlPattern || "";
@@ -865,28 +1101,34 @@ export const ideMethods = {
   /**
    * Persist settings form and open pending file if one triggered the dialog
    */
-  applyIdeSettingsForm(editor, hostRoot, customUrlPattern, element) {
-    this.saveIdeSettings({ editor, hostRoot, customUrlPattern });
+  applyIdeSettingsForm(editor, hostRoot, externalMappings, customUrlPattern) {
+    this.saveIdeSettings({
+      editor,
+      hostRoot,
+      externalMappings,
+      customUrlPattern,
+    });
 
     const pendingPath = this.pendingIdeOpenPath;
     this.pendingIdeOpenPath = null;
+    this.pendingIdeFocusSelector = null;
     this.ideSettingsOpen = false;
     this.ideStatusMessage = {
       type: "success",
       text: "IDE settings saved in browser.",
     };
 
-    this.refreshCurrentBadge(element);
+    this.refreshCurrentBadge();
 
     if (pendingPath) {
-      this.openTemplateInIde(pendingPath, element);
+      this.openTemplateInIde(pendingPath);
     }
   },
 
   /**
    * Build Cancel + Save button row for IDE settings
    */
-  createIdeSettingsButtons(submitSettings, element) {
+  createIdeSettingsButtons(submitSettings) {
     const btnRow = document.createElement("div");
     btnRow.className = "mageforge-ide-settings-actions";
 
@@ -899,8 +1141,9 @@ export const ideMethods = {
       e.stopPropagation();
       this.ideSettingsOpen = false;
       this.pendingIdeOpenPath = null;
+      this.pendingIdeFocusSelector = null;
       this.ideStatusMessage = null;
-      this.refreshCurrentBadge(element);
+      this.refreshCurrentBadge();
     };
 
     const saveBtn = document.createElement("button");

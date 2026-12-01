@@ -10,7 +10,9 @@ use Magento\Framework\App\Cache\TypeListInterface;
 use Magento\Framework\App\Filesystem\DirectoryList;
 use Magento\Framework\Component\ComponentRegistrar;
 use Magento\Framework\Component\ComponentRegistrarInterface;
+use Magento\Framework\Filesystem\Driver\File;
 use Magento\Framework\View\Design\ThemeInterface;
+use Magento\Framework\View\DesignInterface;
 use OpenForgeProject\MageForge\Model\TemplateOverrideResult;
 use OpenForgeProject\MageForge\Model\TemplateReference;
 use OpenForgeProject\MageForge\Model\ThemeList;
@@ -19,9 +21,10 @@ use RuntimeException;
 /**
  * Creates a single-file template override from the frontend Inspector
  *
- * Enforces that only editable frontend themes outside vendor/ can be targeted,
- * preserves existing overrides in the target theme instead of overwriting them,
- * and cleans affected frontend cache types in-process.
+ * Resolves the source file from the inspected template (or the active storefront theme's
+ * fallback chain when a logical template ID is passed) rather than the target theme's
+ * fallback, enforces that only editable frontend themes outside vendor/ can be targeted,
+ * preserves existing overrides in the target theme, and cleans affected caches in-process.
  */
 class BrowserTemplateOverrider
 {
@@ -35,6 +38,8 @@ class BrowserTemplateOverrider
      * @param TypeListInterface $cacheTypeList
      * @param ComponentRegistrarInterface $componentRegistrar
      * @param DirectoryList $directoryList
+     * @param File $fileDriver
+     * @param DesignInterface $design
      */
     public function __construct(
         private readonly ThemeList $themeList,
@@ -44,13 +49,15 @@ class BrowserTemplateOverrider
         private readonly TypeListInterface $cacheTypeList,
         private readonly ComponentRegistrarInterface $componentRegistrar,
         private readonly DirectoryList $directoryList,
+        private readonly File $fileDriver,
+        private readonly DesignInterface $design,
     ) {
     }
 
     /**
      * Copy a template into the selected frontend theme if not already overridden there
      *
-     * @param string $templateInput Relative file path or Module_Name::path/to/template.phtml
+     * @param string $templateInput Relative/absolute file path or Module_Name::path/to/template.phtml
      * @param string $themeCode Target frontend theme code (Vendor/theme)
      * @return TemplateOverrideResult
      * @throws InvalidArgumentException When inputs are invalid or the target theme is read-only
@@ -81,61 +88,162 @@ class BrowserTemplateOverrider
             throw new InvalidArgumentException('Only single template files can be overridden from the Inspector.');
         }
 
-        $templatePath = $reference->getTemplatePath();
-        $fallbackDirs = $this->fallbackResolver->getFallbackDirs($reference, $theme);
-        if ($fallbackDirs === []) {
-            throw new RuntimeException(sprintf('No fallback directories found for %s.', $reference->getTemplateId()));
-        }
+        /** @var ThemeInterface|null $activeTheme */
+        $activeTheme = $this->design->getDesignTheme();
+        $inspectedTheme =
+            $activeTheme instanceof ThemeInterface
+            && $activeTheme->getArea() === Area::AREA_FRONTEND
+            && $activeTheme->getCode() !== ''
+                ? $activeTheme
+                : null;
 
-        $targetDir = $this->fallbackResolver->getThemeTargetDir($fallbackDirs, $theme);
-        if ($targetDir === null) {
-            throw new RuntimeException(sprintf(
-                "Could not determine the override directory inside theme '%s'.",
-                $theme->getCode(),
-            ));
-        }
+        try {
+            [$inspectedSourceFile, $inspectedFallbackDirs] = $this->resolveInspectedSource(
+                $templateInput,
+                $reference,
+                $inspectedTheme,
+                $theme,
+            );
 
-        $sourceFile = $this->fallbackResolver->findFirstExistingFile($fallbackDirs, $templatePath);
-        if ($sourceFile === null) {
-            throw new RuntimeException(sprintf(
-                'Template %s was not found in any fallback location.',
-                $reference->getTemplateId(),
-            ));
-        }
+            $templatePath = $reference->getTemplatePath();
+            $fallbackDirs = $this->fallbackResolver->getFallbackDirs($reference, $theme);
+            if ($fallbackDirs === []) {
+                throw new RuntimeException(sprintf(
+                    'No fallback directories found for %s.',
+                    $reference->getTemplateId(),
+                ));
+            }
 
-        $targetFile = $targetDir . '/' . $templatePath;
-        if ($sourceFile === $targetFile) {
+            $targetDir = $this->fallbackResolver->getThemeTargetDir($fallbackDirs, $theme);
+            if ($targetDir === null) {
+                throw new RuntimeException(sprintf(
+                    "Could not determine the override directory inside theme '%s'.",
+                    $theme->getCode(),
+                ));
+            }
+
+            $targetFile = $targetDir . '/' . $templatePath;
+            $sourceFile = $inspectedSourceFile ?? $this->fallbackResolver->findFirstExistingFile(
+                $fallbackDirs,
+                $templatePath,
+            );
+            $existingTargetOverride = $this->fallbackResolver->findFirstExistingFile([$targetDir], $templatePath);
+
+            if ($existingTargetOverride !== null || $sourceFile === $targetFile) {
+                return new TemplateOverrideResult(
+                    created: false,
+                    targetPath: $this->toRelativePath($targetFile),
+                    sourcePath: $this->toRelativePath($sourceFile ?? $targetFile),
+                    themeCode: $theme->getCode(),
+                    templateId: $reference->getTemplateId(),
+                );
+            }
+
+            if ($sourceFile === null) {
+                throw new RuntimeException(sprintf(
+                    'Template %s was not found in any fallback location.',
+                    $reference->getTemplateId(),
+                ));
+            }
+
+            $sourceModuleName = $this->resolveSourceModuleName(
+                $sourceFile,
+                [...$inspectedFallbackDirs, ...$fallbackDirs],
+                $reference,
+            );
+            $this->templateCopier->copy($sourceFile, $targetFile, $sourceModuleName);
+
+            $resolved = $this->fallbackResolver->findFirstExistingFile($fallbackDirs, $templatePath);
+            if ($resolved !== $targetFile) {
+                throw new RuntimeException(sprintf(
+                    'The file was copied, but Magento resolves the template to %s instead of the new override.',
+                    $resolved === null ? 'nothing' : $this->toRelativePath($resolved),
+                ));
+            }
+
+            foreach (self::CACHE_TYPES as $cacheType) {
+                $this->cacheTypeList->cleanType($cacheType);
+            }
+
             return new TemplateOverrideResult(
-                created: false,
+                created: true,
                 targetPath: $this->toRelativePath($targetFile),
                 sourcePath: $this->toRelativePath($sourceFile),
                 themeCode: $theme->getCode(),
                 templateId: $reference->getTemplateId(),
             );
+        } finally {
+            if ($inspectedTheme !== null && $inspectedTheme->getCode() !== $theme->getCode()) {
+                $this->design->setDesignTheme($inspectedTheme, Area::AREA_FRONTEND);
+            }
+        }
+    }
+
+    /**
+     * Resolve the inspected source file separately from the target theme's fallback chain
+     *
+     * When a concrete file path was inspected in the browser (e.g. a customized template in
+     * sibling theme A), that exact file is retained as the copy source. When a Module::path
+     * identifier was given and the active storefront theme differs from the target theme, the
+     * active storefront theme's fallback chain is consulted first.
+     *
+     * @param string $templateInput
+     * @param TemplateReference $reference
+     * @param ThemeInterface|null $activeTheme
+     * @param ThemeInterface $targetTheme
+     * @return array{0: string|null, 1: string[]}
+     */
+    private function resolveInspectedSource(
+        string $templateInput,
+        TemplateReference $reference,
+        ?ThemeInterface $activeTheme,
+        ThemeInterface $targetTheme,
+    ): array {
+        if (!str_contains($templateInput, '::')) {
+            $directFile = $this->locateTemplateFile($templateInput);
+            if ($directFile !== null) {
+                return [$directFile, []];
+            }
         }
 
-        $sourceModuleName = $this->resolveSourceModuleName($sourceFile, $fallbackDirs, $reference);
-        $this->templateCopier->copy($sourceFile, $targetFile, $sourceModuleName);
-
-        $resolved = $this->fallbackResolver->findFirstExistingFile($fallbackDirs, $templatePath);
-        if ($resolved !== $targetFile) {
-            throw new RuntimeException(sprintf(
-                'The file was copied, but Magento resolves the template to %s instead of the new override.',
-                $resolved === null ? 'nothing' : $this->toRelativePath($resolved),
-            ));
+        if ($activeTheme !== null && $activeTheme->getCode() !== $targetTheme->getCode()) {
+            $inspectedDirs = $this->fallbackResolver->getFallbackDirs($reference, $activeTheme);
+            $inspectedFile = $this->fallbackResolver->findFirstExistingFile(
+                $inspectedDirs,
+                $reference->getTemplatePath(),
+            );
+            if ($inspectedFile !== null) {
+                return [$inspectedFile, $inspectedDirs];
+            }
         }
 
-        foreach (self::CACHE_TYPES as $cacheType) {
-            $this->cacheTypeList->cleanType($cacheType);
+        return [null, []];
+    }
+
+    /**
+     * Locate an existing file path either relative to the Magento root or as an absolute path
+     *
+     * @param string $path
+     * @return string|null
+     */
+    private function locateTemplateFile(string $path): ?string
+    {
+        $normalized = str_replace('\\', '/', $path);
+        $candidates = [$normalized];
+        if (!str_starts_with($normalized, '/') && preg_match('/^[A-Za-z]:\//', $normalized) !== 1) {
+            $root = rtrim(str_replace('\\', '/', $this->directoryList->getRoot()), '/');
+            if ($root !== '') {
+                array_unshift($candidates, $root . '/' . ltrim($normalized, '/'));
+            }
         }
 
-        return new TemplateOverrideResult(
-            created: true,
-            targetPath: $this->toRelativePath($targetFile),
-            sourcePath: $this->toRelativePath($sourceFile),
-            themeCode: $theme->getCode(),
-            templateId: $reference->getTemplateId(),
-        );
+        foreach ($candidates as $candidate) {
+            if ($this->fileDriver->isFile($candidate)) {
+                return rtrim($candidate, '/');
+            }
+        }
+
+        return null;
     }
 
     /**

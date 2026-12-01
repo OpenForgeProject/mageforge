@@ -54,6 +54,7 @@ export const pickerMethods = {
     this.ideSettingsOpen = false;
     this.ideStatusMessage = null;
     this.pendingIdeOpenPath = null;
+    this.pendingIdeFocusSelector = null;
     this.removeDraggable();
     this.deactivatePicker();
     this.hideHighlight();
@@ -202,6 +203,16 @@ export const pickerMethods = {
     // Keep highlight and badge visible
     // Update badge to show close button
     if (this.selectedElement) {
+      if (
+        this.infoBadge &&
+        this.infoBadge._currentElement !== this.selectedElement
+      ) {
+        this.ideStatusMessage = null;
+        this.pendingIdeOpenPath = null;
+        this.infoBadge.dataset.currentElement =
+          this.selectedElement.getAttribute("data-mageforge-id") ?? "";
+        this.infoBadge._currentElement = this.selectedElement;
+      }
       this.buildBadgeContent(this.selectedElement);
     }
     this.setupDraggable();
@@ -215,6 +226,7 @@ export const pickerMethods = {
     this.ideSettingsOpen = false;
     this.ideStatusMessage = null;
     this.pendingIdeOpenPath = null;
+    this.pendingIdeFocusSelector = null;
     this.removeDraggable();
     this.hideHighlight();
     this.selectedElement = null;

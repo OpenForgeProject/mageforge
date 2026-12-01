@@ -10,6 +10,7 @@ use Magento\Framework\App\Filesystem\DirectoryList;
 use Magento\Framework\App\State;
 use Magento\Framework\Component\ComponentRegistrar;
 use Magento\Framework\Component\ComponentRegistrarInterface;
+use Magento\Framework\View\Design\ThemeInterface;
 use Magento\Framework\View\DesignInterface;
 use Magento\Framework\View\Element\Template;
 use Magento\Framework\View\Element\Template\Context;
@@ -242,7 +243,10 @@ class Inspector extends Template
      */
     public function getActiveThemeCode(): string
     {
-        return $this->design->getDesignTheme()->getCode();
+        /** @var ThemeInterface|null $theme */
+        $theme = $this->design->getDesignTheme();
+
+        return $theme instanceof ThemeInterface ? $theme->getCode() : '';
     }
 
     /**
