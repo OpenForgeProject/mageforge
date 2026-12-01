@@ -20,6 +20,47 @@ use OpenForgeProject\MageForge\Service\Inspector\Cache\BlockCacheCollector;
 class InspectorHints implements TemplateEngineInterface
 {
     /**
+     * Non-visual, document-level, or CSP-governed HTML elements that must never
+     * receive data-mageforge-* attributes.
+     *
+     * Under strict CSP (W3C CSP3 § 6.7.2.2 "Is element nonceable?"), <script> and
+     * <style> elements become non-nonceable and are blocked by the browser whenever
+     * wrapper templates (e.g. $block->fetchView() or container.phtml) cause a
+     * duplicate-attribute parse error on them.
+     */
+    private const NON_INSPECTABLE_TAGS = [
+        'base',
+        'body',
+        'head',
+        'html',
+        'link',
+        'meta',
+        'noscript',
+        'script',
+        'style',
+        'template',
+        'title',
+    ];
+
+    /**
+     * Quote-aware pattern matching the opening tag of the first root HTML element.
+     *
+     * Group 1: leading whitespace + '<' + tag name
+     * Group 2: tag name
+     * Group 3: existing attributes (and optional trailing '/') up to '>'
+     */
+    private const ROOT_REGEX = '/^(\s*<([a-zA-Z][a-zA-Z0-9-]*))(?=\s|\/|>)((?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+)>/s';
+
+    /**
+     * Quote-aware pattern matching individual HTML attributes inside an opening tag.
+     *
+     * Group 1 captures each attribute name while consuming any quoted or unquoted
+     * attribute value (including `/` in unquoted URLs per HTML5 § 13.2.5.38) so
+     * `data-mageforge-id` substrings inside attribute values are ignored.
+     */
+    private const ATTR_REGEX = '/([^\s=\/>"\']++)(?:\s*+=\s*+(?:"[^"]*+"|\'[^\']*+\'|[^\s>]*+))?/s';
+
+    /**
      * @var string
      */
     private string $magentoRoot;
@@ -170,6 +211,26 @@ class InspectorHints implements TemplateEngineInterface
         string $templateFile,
         array $renderMetrics,
     ): string {
+        // Match the opening tag of the first root HTML element before collecting
+        // block/cache metadata. If content doesn't start with an inspectable HTML
+        // element (e.g. plain text, URLs, <script>/<style> blocks, or an element
+        // already annotated by an inner template via fetchView()/getChildHtml()),
+        // skip injection to avoid corrupting markup or invalidating strict CSP nonces.
+        $matches = [];
+        if (preg_match(self::ROOT_REGEX, $html, $matches) !== 1) {
+            return $html;
+        }
+
+        $tagName = strtolower($matches[2]);
+        if (in_array($tagName, self::NON_INSPECTABLE_TAGS, true)) {
+            return $html;
+        }
+
+        $existingAttributes = $matches[3];
+        if ($this->hasInspectorAttribute($existingAttributes)) {
+            return $html;
+        }
+
         $wrapperId = 'mageforge-' . $this->random->getRandomString(16);
 
         // Get block class name
@@ -221,35 +282,38 @@ class InspectorHints implements TemplateEngineInterface
         // so JSON.parse() on the JS side will receive the correct string.
         $safeJson = $this->escaper->escapeHtml($jsonMetadata);
 
-        // Inject data-mageforge-* attributes on the first root HTML element.
-        // This avoids HTML comment nodes which corrupt markup when block output is
-        // embedded inside HTML attribute values (e.g. PageBuilder URL blocks in href="...").
-        $replaced = false;
-        $result = preg_replace_callback(
-            '/^(\s*<[a-zA-Z][a-zA-Z0-9-]*)/s',
-            static function (array $matches) use ($wrapperId, $safeJson, &$replaced): string {
-                $replaced = true;
-                return (
-                    $matches[0]
-                    . ' data-mageforge-id="'
-                    . $wrapperId
-                    . '"'
-                    . ' data-mageforge-block="'
-                    . $safeJson
-                    . '"'
-                );
-            },
-            $html,
-            1,
+        return sprintf(
+            '%s data-mageforge-id="%s" data-mageforge-block="%s"%s>%s',
+            $matches[1],
+            $wrapperId,
+            $safeJson,
+            $existingAttributes,
+            substr($html, strlen($matches[0])),
         );
+    }
 
-        // If content doesn't start with an HTML element (e.g. plain text, URLs),
-        // skip injection to avoid corrupting attribute values in parent templates.
-        if (!$replaced || $result === null) {
-            return $html;
+    /**
+     * Check whether the opening tag already carries a MageForge inspector attribute
+     *
+     * @param string $existingAttributes
+     * @return bool
+     */
+    private function hasInspectorAttribute(string $existingAttributes): bool
+    {
+        $attributeMatches = [];
+        $matchCount = preg_match_all(self::ATTR_REGEX, $existingAttributes, $attributeMatches);
+        if ($matchCount === false || $matchCount === 0) {
+            return false;
         }
 
-        return $result;
+        foreach ($attributeMatches[1] as $attributeName) {
+            $normalizedName = strtolower($attributeName);
+            if ($normalizedName === 'data-mageforge-id' || $normalizedName === 'data-mageforge-block') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

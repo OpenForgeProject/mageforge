@@ -2,12 +2,13 @@
  * MageForge Toolbar – Unified DevTools Dock & Audit Center.
  */
 
+import { bootstrapAlpineComponent } from "./alpine-loader.js";
 import { matchesShortcut } from "./shortcut-parser.js";
 import { uiMethods } from "./toolbar/ui.js";
 import { auditMethods } from "./toolbar/audits.js";
 
-function _registerMageforgeToolbar() {
-  Alpine.data("mageforgeToolbar", () => ({
+function _createMageforgeToolbar() {
+  return {
     menuOpen: false,
 
     /** @type {Set<string>} Keys of currently active audits */
@@ -160,18 +161,7 @@ function _registerMageforgeToolbar() {
 
     ...uiMethods,
     ...auditMethods,
-  }));
+  };
 }
 
-if (typeof Alpine !== "undefined") {
-  _registerMageforgeToolbar();
-  document
-    .querySelectorAll('[x-data="mageforgeToolbar"]')
-    .forEach(function (el) {
-      if (typeof Alpine.initTree === "function") {
-        Alpine.initTree(el);
-      }
-    });
-} else {
-  document.addEventListener("alpine:init", _registerMageforgeToolbar);
-}
+bootstrapAlpineComponent("mageforgeToolbar", _createMageforgeToolbar);

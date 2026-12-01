@@ -12,6 +12,7 @@ use Magento\Framework\View\Element\BlockInterface;
 use Magento\Framework\View\TemplateEngineInterface;
 use OpenForgeProject\MageForge\Model\TemplateEngine\Decorator\InspectorHints;
 use OpenForgeProject\MageForge\Service\Inspector\Cache\BlockCacheCollector;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 
@@ -241,5 +242,131 @@ class InspectorHintsTest extends TestCase
 
         $this->assertSame('parent.block', $metadata['parent']);
         $this->assertSame('child.block', $metadata['alias']);
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function nonInspectableRootTagProvider(): array
+    {
+        return [
+            'inline script with CSP nonce' => [
+                '<script nonce="c21xZHRtOXlibjFnNGtsZXppcWlzMzl6eDBjdWhpdG4=">window.Alpine.plugin(dialog);</script>',
+            ],
+            'uppercase script tag' => [
+                '<SCRIPT type="module" src="/static/js/app.js"></SCRIPT>',
+            ],
+            'inline style with CSP nonce' => [
+                '<style nonce="abc123">.checkout-modal { display: block; }</style>',
+            ],
+            'stylesheet link' => [
+                '<link rel="stylesheet" href="/static/css/styles.css" />',
+            ],
+            'meta element' => [
+                '<meta name="robots" content="noindex" />',
+            ],
+            'alpine template fragment' => [
+                '<template x-if="isVisible"><div>Content</div></template>',
+            ],
+        ];
+    }
+
+    #[DataProvider('nonInspectableRootTagProvider')]
+    public function testRenderSkipsNonInspectableAndCspGovernedRootElements(string $markup): void
+    {
+        $block = $this->createBlock();
+        $this->subject->method('render')->willReturn($markup);
+
+        $inspector = $this->createInspectorHints();
+        $result = $inspector->render($block, '/var/www/html/script.phtml');
+
+        $this->assertSame($markup, $result);
+    }
+
+    public function testRenderSkipsDuplicateInjectionWhenRootElementAlreadyAnnotated(): void
+    {
+        $alreadyAnnotated = '<div data-mageforge-id="mageforge-inner123" '
+            . 'data-mageforge-block="{&quot;id&quot;:&quot;mageforge-inner123&quot;}" class="card">Hello</div>';
+        $block = $this->createBlock();
+        $this->subject->method('render')->willReturn($alreadyAnnotated);
+        $this->random->method('getRandomString')->willReturn('outer456');
+
+        $inspector = $this->createInspectorHints();
+        $result = $inspector->render($block, '/var/www/html/container.phtml');
+
+        $this->assertSame($alreadyAnnotated, $result);
+    }
+
+    public function testRenderStillAnnotatesOuterElementWhenOnlyChildIsAnnotated(): void
+    {
+        $nestedMarkup = '<section class="outer">'
+            . '<div data-mageforge-id="mageforge-child" data-mageforge-block="{}">Inner</div>'
+            . '</section>';
+        $block = $this->createBlock();
+        $this->subject->method('render')->willReturn($nestedMarkup);
+        $this->random->method('getRandomString')->willReturn('parent999');
+
+        $inspector = $this->createInspectorHints();
+        $result = $inspector->render($block, '/var/www/html/outer.phtml');
+
+        $this->assertStringStartsWith('<section data-mageforge-id="mageforge-parent999"', $result);
+        $this->assertStringContainsString('data-mageforge-id="mageforge-child"', $result);
+    }
+
+    public function testRenderHandlesGreaterThanInsideQuotedRootAttribute(): void
+    {
+        $markup = '<div x-show="items.length > 0" class="wrapper">Visible</div>';
+        $block = $this->createBlock();
+        $this->subject->method('render')->willReturn($markup);
+        $this->random->method('getRandomString')->willReturn('quote123');
+
+        $inspector = $this->createInspectorHints();
+        $result = $inspector->render($block, '/var/www/html/alpine.phtml');
+
+        $this->assertStringStartsWith('<div data-mageforge-id="mageforge-quote123"', $result);
+        $this->assertStringContainsString('x-show="items.length > 0" class="wrapper">Visible</div>', $result);
+    }
+
+    public function testRenderAnnotatesRootElementWhenMageforgeAttributeOnlyAppearsInsideQuotedValue(): void
+    {
+        $markup = '<div x-data="{ html: \'<span data-mageforge-id=example>Hi</span>\' }">Hi</div>';
+        $block = $this->createBlock();
+        $this->subject->method('render')->willReturn($markup);
+        $this->random->method('getRandomString')->willReturn('quoted789');
+
+        $inspector = $this->createInspectorHints();
+        $result = $inspector->render($block, '/var/www/html/quoted-attr.phtml');
+
+        $this->assertStringStartsWith('<div data-mageforge-id="mageforge-quoted789"', $result);
+        $this->assertStringContainsString(
+            'x-data="{ html: \'<span data-mageforge-id=example>Hi</span>\' }">Hi</div>',
+            $result,
+        );
+    }
+
+    public function testRenderSkipsCaseInsensitiveExistingInspectorAttributes(): void
+    {
+        $alreadyAnnotated = '<div class="card" DATA-MAGEFORGE-BLOCK="{}">Hello</div>';
+        $block = $this->createBlock();
+        $this->subject->method('render')->willReturn($alreadyAnnotated);
+
+        $inspector = $this->createInspectorHints();
+        $result = $inspector->render($block, '/var/www/html/container.phtml');
+
+        $this->assertSame($alreadyAnnotated, $result);
+    }
+
+    public function testRenderAnnotatesRootElementWhenUnquotedUrlContainsMageforgeAttributeName(): void
+    {
+        $markup = '<a href=/data-mageforge-id class=card>Link</a>';
+        $block = $this->createBlock();
+        $this->subject->method('render')->willReturn($markup);
+        $this->random->method('getRandomString')->willReturn('unquotedurl');
+
+        $inspector = $this->createInspectorHints();
+        $result = $inspector->render($block, '/var/www/html/link.phtml');
+
+        $this->assertStringStartsWith('<a data-mageforge-id="mageforge-unquotedurl"', $result);
+        $this->assertStringContainsString('href=/data-mageforge-id class=card>Link</a>', $result);
     }
 }
