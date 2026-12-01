@@ -99,6 +99,15 @@ class AbstractCommandTest extends TestCase
         $this->assertStringContainsString("Invalid format 'xml'", $tester->getDisplay());
     }
 
+    public function testJsonShortcutDoesNotBypassFormatValidation(): void
+    {
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['--format' => 'xml', '--json' => true]);
+
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
+        $this->assertStringContainsString("Invalid format 'xml'", $tester->getDisplay());
+    }
+
     public function testJsonModeWritesErrorDocumentForExceptions(): void
     {
         $this->command->setThrowOnExecute(new \RuntimeException('boom'));

@@ -217,6 +217,26 @@ class UpdateCommandTest extends TestCase
         $this->assertSame(['Vendor/three'], $json['failed']);
     }
 
+    public function testJsonOutputIsEmptySuccessWhenWildcardMatchesNothing(): void
+    {
+        $this->themeList->method('getAllThemes')->willReturn([]);
+
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['themeCodes' => ['Missing/*'], '--json' => true]);
+
+        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertEquals(
+            [
+                'dry_run' => false,
+                'duration_seconds' => 0.0,
+                'updated' => [],
+                'skipped' => [],
+                'failed' => [],
+            ],
+            json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR),
+        );
+    }
+
     public function testJsonOutputFailsWithoutThemeCodes(): void
     {
         $tester = new CommandTester($this->command);

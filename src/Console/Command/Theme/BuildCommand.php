@@ -88,6 +88,10 @@ class BuildCommand extends AbstractCommand
 
             // If wildcards matched nothing and no other explicit themes remain
             if (empty($themeCodes)) {
+                if ($this->isJsonOutput()) {
+                    $this->writeJson(['success' => true, 'duration_seconds' => 0.0, 'built' => [], 'failed' => []]);
+                }
+
                 return Command::SUCCESS;
             }
         }

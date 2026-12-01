@@ -83,9 +83,7 @@ class UpdateCommand extends AbstractCommand
 
         if ($themeCodes === null) {
             if ($this->isJsonOutput()) {
-                $this->writeJsonError('No themes to update. Pass one or more theme codes.');
-
-                return Cli::RETURN_FAILURE;
+                return $this->writeEmptyJsonResult($input, $dryRun);
             }
 
             return Cli::RETURN_SUCCESS;
@@ -111,6 +109,34 @@ class UpdateCommand extends AbstractCommand
         if (!empty($failedThemes)) {
             return Cli::RETURN_FAILURE;
         }
+
+        return Cli::RETURN_SUCCESS;
+    }
+
+    /**
+     * Write the JSON result for runs that selected no themes
+     *
+     * Wildcards that matched nothing are a successful no-op; omitting the theme codes is an error.
+     *
+     * @param InputInterface $input
+     * @param bool $dryRun
+     * @return int
+     */
+    private function writeEmptyJsonResult(InputInterface $input, bool $dryRun): int
+    {
+        if ($input->getArgument('themeCodes') === []) {
+            $this->writeJsonError('No themes specified. Pass one or more theme codes, e.g. Magento/luma.');
+
+            return Cli::RETURN_FAILURE;
+        }
+
+        $this->writeJson([
+            'dry_run' => $dryRun,
+            'duration_seconds' => 0.0,
+            'updated' => [],
+            'skipped' => [],
+            'failed' => [],
+        ]);
 
         return Cli::RETURN_SUCCESS;
     }

@@ -394,14 +394,14 @@ class ObsoleteCommand extends AbstractCommand
      */
     private function toArray(array $findings): array
     {
-        return array_map(fn(ObsoleteOverride $finding): array => [
+        return array_values(array_map(fn(ObsoleteOverride $finding): array => [
             'theme' => $finding->getThemeCode(),
             'template' => $finding->getTemplateId(),
             'file' => $this->toRelativePath($finding->getFile()),
             'reason' => $finding->getReason()->value,
             'details' => $finding->getDetails(),
             'safe_to_delete' => $finding->isSafeToDelete(),
-        ], $findings);
+        ], $findings));
     }
 
     /**

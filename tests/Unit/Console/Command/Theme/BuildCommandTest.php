@@ -337,6 +337,20 @@ class BuildCommandTest extends TestCase
         $this->assertEqualsCanonicalizing(['Vendor/broken', 'Vendor/missing'], $json['failed']);
     }
 
+    public function testJsonOutputIsEmptySuccessWhenWildcardMatchesNothing(): void
+    {
+        $this->themeList->method('getAllThemes')->willReturn([]);
+
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['themeCodes' => ['Missing/*'], '--format' => 'json']);
+
+        $this->assertSame(Command::SUCCESS, $exitCode);
+        $this->assertEquals(
+            ['success' => true, 'duration_seconds' => 0.0, 'built' => [], 'failed' => []],
+            json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR),
+        );
+    }
+
     public function testJsonOutputFailsWithoutThemeCodes(): void
     {
         $tester = new CommandTester($this->command);

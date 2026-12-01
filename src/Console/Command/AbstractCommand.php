@@ -201,13 +201,13 @@ abstract class AbstractCommand extends Command
         if (!$definition->hasOption('format')) {
             return self::FORMAT_TABLE;
         }
-        if ($definition->hasOption('json') && $input->getOption('json')) {
-            return self::FORMAT_JSON;
-        }
 
         $format = $this->getFormatOptionValue($input);
+        if (!in_array($format, [self::FORMAT_TABLE, self::FORMAT_JSON], true)) {
+            return null;
+        }
 
-        return in_array($format, [self::FORMAT_TABLE, self::FORMAT_JSON], true) ? $format : null;
+        return $definition->hasOption('json') && $input->getOption('json') ? self::FORMAT_JSON : $format;
     }
 
     /**
