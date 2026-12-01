@@ -63,16 +63,11 @@ export const controls = {
   },
 
   /**
-   * Trap keyboard focus inside the floating menu and close on Escape.
+   * Trap Tab focus inside the floating menu. Escape dismissal is handled globally.
    */
   _trapFocus() {
     this._releaseFocusTrap();
     this._focusTrapHandler = (e) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        this.closeMenu(true);
-        return;
-      }
       if (e.key !== "Tab") return;
       const focusable = this._getFocusableEls();
       if (!focusable.length) return;

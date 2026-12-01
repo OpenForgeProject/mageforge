@@ -78,6 +78,14 @@ function _registerMageforgeToolbar() {
       this.shortcut = this.$el?.getAttribute("data-shortcut") || "Ctrl+Shift+A";
 
       this._keyboardShortcutHandler = (e) => {
+        if (e.key === "Escape" && this.menuOpen && !this._inspectorActive) {
+          e.preventDefault();
+          const shouldRestore =
+            this.panelMode !== "docked" ||
+            Boolean(this.menu?.contains(document.activeElement));
+          this.closeMenu(shouldRestore);
+          return;
+        }
         if (!this.keyboardShortcutsEnabled) return;
         if (matchesShortcut(e, this.shortcut)) {
           e.preventDefault();

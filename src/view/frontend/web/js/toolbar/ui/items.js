@@ -43,12 +43,17 @@ export const itemMethods = {
     item.querySelector(".mageforge-toolbar-menu-desc").textContent =
       description;
 
-    // Findings list – populated by setAuditFindings(); events never bubble to the toggle
+    // Findings list – stop activation keys from toggling the parent audit item,
+    // while allowing Escape and Tab to reach panel-level focus management.
     const findings = document.createElement("div");
     findings.className = "mageforge-audit-findings";
     findings.addEventListener("click", (e) => e.stopPropagation());
-    findings.addEventListener("keydown", (e) => e.stopPropagation());
-    findings.addEventListener("keyup", (e) => e.stopPropagation());
+    findings.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+    });
+    findings.addEventListener("keyup", (e) => {
+      if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+    });
     item.appendChild(findings);
 
     item.onclick = (e) => {
