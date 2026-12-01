@@ -14,6 +14,7 @@ import { accessibilityMethods } from "./inspector/accessibility.js";
 import { performanceMethods } from "./inspector/performance.js";
 import { vitalsMethods } from "./inspector/vitals.js";
 import { draggableMethods } from "./inspector/draggable.js";
+import { ideMethods } from "./inspector/ide.js";
 import { blockDataMap } from "./inspector/blockData.js";
 
 // Extracted into a named function so it can be called either from the
@@ -89,6 +90,7 @@ function _registerMageforgeInspector() {
       this.clickHandler = (e) => this.handleClick(e);
 
       this.setupKeyboardShortcuts();
+      this.initIdeIntegration();
       this.createHighlightBox();
       this.createInfoBadge();
       this.initWebVitalsTracking();
@@ -285,6 +287,7 @@ function _registerMageforgeInspector() {
     ...performanceMethods,
     ...vitalsMethods,
     ...draggableMethods,
+    ...ideMethods,
   }));
 }
 

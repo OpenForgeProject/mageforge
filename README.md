@@ -91,6 +91,8 @@ The MageForge Inspector lets you inspect Magento blocks, templates, and performa
 **Features:**
 
 - Template paths, block classes, and module names
+- 1-click **Open in IDE** (PhpStorm, VS Code, Cursor, Zed, Sublime Text, or custom URL) with browser-saved Docker/DDEV host path mapping
+- 1-click **Override & Open** directly into any editable `app/design/frontend` theme, including automatic cache cleaning
 - PHP render times and cache status (lifetime, tags)
 - Web Vitals: LCP, CLS, INP per element
 - Accessibility checks: ARIA roles, contrast ratios, alt text
