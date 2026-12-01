@@ -112,7 +112,7 @@ export const tabsMethods = {
       inheritanceNote.innerHTML = `
         <span>${ICON_INHERITED}</span>
         <div>
-          <div style="font-weight: 600;">Rendered inside Parent Block</div>
+          <div class="mageforge-note-title">Rendered inside Parent Block</div>
           <div class="mageforge-metric-subtext">Element <code class="mageforge-code-tag">&lt;${element.tagName.toLowerCase()}&gt;</code> belongs to the Magento block below.</div>
         </div>
       `;
@@ -164,7 +164,7 @@ export const tabsMethods = {
     inheritanceNote.innerHTML = `
       <span>${ICON_INHERITED}</span>
       <div>
-        <div style="font-weight: 600;">Inherited from Parent Block</div>
+        <div class="mageforge-note-title">Inherited from Parent Block</div>
         <div class="mageforge-metric-subtext">Element <code class="mageforge-code-tag">&lt;${element.tagName.toLowerCase()}&gt;</code> is rendered inside this Magento block.</div>
       </div>
     `;

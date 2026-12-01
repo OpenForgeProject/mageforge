@@ -2,6 +2,7 @@
  * MageForge Inspector - Unified DevTools Element & Magento Block Inspector
  */
 
+import { bootstrapAlpineComponent } from "./alpine-loader.js";
 import { domMethods } from "./inspector/dom.js";
 import { uiMethods } from "./inspector/ui.js";
 import { pickerMethods } from "./inspector/picker.js";
@@ -16,8 +17,8 @@ import { blockDataMap } from "./inspector/blockData.js";
 const ICON_PICKER_CURSOR =
   '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l7.07 17 2.51-7.39L21 11.07z"></path><path d="M13.5 13.5L19 19"></path></svg>';
 
-function _registerMageforgeInspector() {
-  Alpine.data("mageforgeInspector", () => ({
+function _createMageforgeInspector() {
+  return {
     isOpen: false,
     isPickerActive: false,
     isPinned: false,
@@ -365,18 +366,7 @@ function _registerMageforgeInspector() {
     ...vitalsMethods,
     ...draggableMethods,
     ...ideMethods,
-  }));
+  };
 }
 
-if (typeof Alpine !== "undefined") {
-  _registerMageforgeInspector();
-  document
-    .querySelectorAll('[x-data="mageforgeInspector"]')
-    .forEach(function (el) {
-      if (typeof Alpine.initTree === "function") {
-        Alpine.initTree(el);
-      }
-    });
-} else {
-  document.addEventListener("alpine:init", _registerMageforgeInspector);
-}
+bootstrapAlpineComponent("mageforgeInspector", _createMageforgeInspector);

@@ -779,6 +779,10 @@
   color: var(--mageforge-color-red);
 }
 
+.mageforge-note-title {
+  font-weight: 600;
+}
+
 .mageforge-tag-list {
   display: flex;
   flex-wrap: wrap;
