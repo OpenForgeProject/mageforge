@@ -659,7 +659,7 @@ class CheckCommand extends AbstractCommand
      */
     private function getPhpMemoryLimit(): string
     {
-        return (string) ini_get('memory_limit');
+        return ini_get('memory_limit');
     }
 
     /**
@@ -810,7 +810,7 @@ class CheckCommand extends AbstractCommand
     {
         // Use ini_get for certain system variables as a safer alternative
         if (in_array($name, ['memory_limit', 'max_execution_time'], true)) {
-            $value = (string) ini_get($name);
+            $value = ini_get($name);
             if ($value !== '') {
                 return $value;
             }
