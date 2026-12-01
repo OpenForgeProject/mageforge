@@ -7,51 +7,93 @@
  * have been registered.
  */
 
+const LOCAL_ALPINE_URL = new URL("./lib/alpine.min.js", import.meta.url).href;
+const ALPINE_RUNTIME_FILE_PATTERN =
+  /^alpine(?:js)?(?:\d+)?(?:-csp|\.csp)?(?:\.esm)?(?:\.min)?\.m?js$/i;
+const ALPINE_PACKAGE_PATH_PATTERN = /\/(?:@alpinejs\/csp|alpinejs)(?:@|\/)/i;
+
 let fallbackScheduled = false;
 
-function hasAlpineScriptTag() {
-  return Boolean(
-    document.querySelector(
-      'script[src*="alpine"], script[data-mageforge-alpine-fallback]',
+function isAlpineRuntimeScript(script) {
+  const rawSrc = script.getAttribute("src");
+  if (!rawSrc || rawSrc.includes("OpenForgeProject_MageForge/")) {
+    return false;
+  }
+
+  try {
+    const pathname = new URL(rawSrc, window.location.href).pathname;
+    const filename = pathname.split("/").pop() || "";
+    return (
+      ALPINE_RUNTIME_FILE_PATTERN.test(filename) ||
+      ALPINE_PACKAGE_PATH_PATTERN.test(pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function findCandidateAlpineScripts() {
+  return Array.from(
+    document.querySelectorAll(
+      "script[src]:not([data-mageforge-alpine-fallback])",
     ),
-  );
+  ).filter(isAlpineRuntimeScript);
+}
+
+function injectLocalAlpineFallback() {
+  if (
+    typeof window.Alpine !== "undefined" ||
+    document.querySelector("script[data-mageforge-alpine-fallback]")
+  ) {
+    return;
+  }
+
+  const alpineScript = document.createElement("script");
+  alpineScript.src = LOCAL_ALPINE_URL;
+  alpineScript.defer = true;
+  alpineScript.setAttribute("data-mageforge-alpine-fallback", "1");
+  alpineScript.onerror = () => {
+    console.error("[MageForge Inspector] Failed to load bundled Alpine.js");
+  };
+  document.head.appendChild(alpineScript);
+}
+
+function resolveAlpineOrLoadFallback() {
+  if (typeof window.Alpine !== "undefined") {
+    return;
+  }
+
+  const candidates = findCandidateAlpineScripts();
+  if (candidates.length === 0 || document.readyState === "complete") {
+    injectLocalAlpineFallback();
+    return;
+  }
+
+  const recheckAfterLoad = () => setTimeout(injectLocalAlpineFallback, 0);
+  candidates.forEach((script) => {
+    script.addEventListener("load", recheckAfterLoad, { once: true });
+    script.addEventListener("error", recheckAfterLoad, { once: true });
+  });
+  window.addEventListener("load", recheckAfterLoad, { once: true });
 }
 
 /**
  * Load the bundled local Alpine.js script only when the active theme does not
  * provide Alpine.js itself (e.g. Luma / Blank).
- *
- * @param {string} fallbackUrl
  */
-export function ensureAlpineFallback(fallbackUrl) {
-  if (!fallbackUrl || fallbackScheduled) {
+export function ensureAlpineFallback() {
+  if (fallbackScheduled || typeof window.Alpine !== "undefined") {
     return;
   }
   fallbackScheduled = true;
 
-  const loadIfMissing = () => {
-    if (typeof window.Alpine !== "undefined" || hasAlpineScriptTag()) {
-      return;
-    }
-
-    const alpineScript = document.createElement("script");
-    alpineScript.src = fallbackUrl;
-    alpineScript.defer = true;
-    alpineScript.setAttribute("data-mageforge-alpine-fallback", "1");
-    alpineScript.onerror = () => {
-      console.error("[MageForge Inspector] Failed to load bundled Alpine.js");
-    };
-    document.head.appendChild(alpineScript);
-  };
-
+  const scheduleCheck = () => setTimeout(resolveAlpineOrLoadFallback, 0);
   if (document.readyState === "loading") {
-    document.addEventListener(
-      "DOMContentLoaded",
-      () => setTimeout(loadIfMissing, 0),
-      { once: true },
-    );
+    document.addEventListener("DOMContentLoaded", scheduleCheck, {
+      once: true,
+    });
   } else {
-    setTimeout(loadIfMissing, 0);
+    scheduleCheck();
   }
 }
 
@@ -65,9 +107,7 @@ export function ensureAlpineFallback(fallbackUrl) {
  */
 export function bootstrapAlpineComponent(name, factory) {
   const selector = `[x-data="${name}"]`;
-  const firstEl = document.querySelector(selector);
-  const fallbackUrl = firstEl?.getAttribute("data-alpine-url") || "";
-  ensureAlpineFallback(fallbackUrl);
+  ensureAlpineFallback();
 
   const registerAndUnignore = () => {
     Alpine.data(name, factory);

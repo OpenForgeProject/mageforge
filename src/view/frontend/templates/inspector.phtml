@@ -10,7 +10,8 @@ use OpenForgeProject\MageForge\Block\Inspector;
  *
  * Initializes the Alpine.js toolbar and inspector components without inline
  * scripts or inline styles so strict CSP pages (e.g. Hyvä Checkout) remain
- * unaffected.
+ * unaffected. Existing Alpine.js instances (`typeof Alpine !== 'undefined'`)
+ * are detected in `alpine-loader.js` before loading the local fallback bundle.
  *
  * @var Inspector $block
  * @var Escaper $escaper

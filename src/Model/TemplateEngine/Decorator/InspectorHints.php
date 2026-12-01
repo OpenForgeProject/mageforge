@@ -52,6 +52,14 @@ class InspectorHints implements TemplateEngineInterface
     private const ROOT_REGEX = '/^(\s*<([a-zA-Z][a-zA-Z0-9-]*))(?=\s|\/|>)((?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+)>/s';
 
     /**
+     * Quote-aware pattern matching individual HTML attributes inside an opening tag.
+     *
+     * Group 1 captures each attribute name while consuming any quoted or unquoted
+     * attribute value so `data-mageforge-id=` mentions inside quoted values are ignored.
+     */
+    private const ATTR_REGEX = '/([^\s=\/>"\']++)(?:\s*+=\s*+(?:"[^"]*+"|\'[^\']*+\'|[^\s\/>]*+))?/s';
+
+    /**
      * @var string
      */
     private string $magentoRoot;
@@ -218,7 +226,7 @@ class InspectorHints implements TemplateEngineInterface
         }
 
         $existingAttributes = $matches[3];
-        if (preg_match('/\sdata-mageforge-id\s*=/i', $existingAttributes) === 1) {
+        if ($this->hasInspectorAttribute($existingAttributes)) {
             return $html;
         }
 
@@ -281,6 +289,30 @@ class InspectorHints implements TemplateEngineInterface
             $existingAttributes,
             substr($html, strlen($matches[0])),
         );
+    }
+
+    /**
+     * Check whether the opening tag already carries a MageForge inspector attribute
+     *
+     * @param string $existingAttributes
+     * @return bool
+     */
+    private function hasInspectorAttribute(string $existingAttributes): bool
+    {
+        $attributeMatches = [];
+        $matchCount = preg_match_all(self::ATTR_REGEX, $existingAttributes, $attributeMatches);
+        if ($matchCount === false || $matchCount === 0) {
+            return false;
+        }
+
+        foreach ($attributeMatches[1] as $attributeName) {
+            $normalizedName = strtolower($attributeName);
+            if ($normalizedName === 'data-mageforge-id' || $normalizedName === 'data-mageforge-block') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

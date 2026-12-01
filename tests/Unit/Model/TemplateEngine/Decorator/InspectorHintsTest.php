@@ -326,4 +326,33 @@ class InspectorHintsTest extends TestCase
         $this->assertStringStartsWith('<div data-mageforge-id="mageforge-quote123"', $result);
         $this->assertStringContainsString('x-show="items.length > 0" class="wrapper">Visible</div>', $result);
     }
+
+    public function testRenderAnnotatesRootElementWhenMageforgeAttributeOnlyAppearsInsideQuotedValue(): void
+    {
+        $markup = '<div x-data="{ html: \'<span data-mageforge-id=example>Hi</span>\' }">Hi</div>';
+        $block = $this->createBlock();
+        $this->subject->method('render')->willReturn($markup);
+        $this->random->method('getRandomString')->willReturn('quoted789');
+
+        $inspector = $this->createInspectorHints();
+        $result = $inspector->render($block, '/var/www/html/quoted-attr.phtml');
+
+        $this->assertStringStartsWith('<div data-mageforge-id="mageforge-quoted789"', $result);
+        $this->assertStringContainsString(
+            'x-data="{ html: \'<span data-mageforge-id=example>Hi</span>\' }">Hi</div>',
+            $result,
+        );
+    }
+
+    public function testRenderSkipsCaseInsensitiveExistingInspectorAttributes(): void
+    {
+        $alreadyAnnotated = '<div class="card" DATA-MAGEFORGE-BLOCK="{}">Hello</div>';
+        $block = $this->createBlock();
+        $this->subject->method('render')->willReturn($alreadyAnnotated);
+
+        $inspector = $this->createInspectorHints();
+        $result = $inspector->render($block, '/var/www/html/container.phtml');
+
+        $this->assertSame($alreadyAnnotated, $result);
+    }
 }
