@@ -1,27 +1,24 @@
 /**
- * MageForge Toolbar - Menu Credit
- *
- * Styles for the "Made with ❤️" credit link at the bottom of the menu.
+ * MageForge DevTools - Footer Attribution
  *
  * @package OpenForgeProject\MageForge
  * @license GPL-3.0
  */
 
 .mageforge-toolbar-menu-credit {
-  font-family: var(--mageforge-font-family);
-  font-size: 10px;
-  color: var(--mageforge-color-slate-400);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--mageforge-text-muted);
   white-space: nowrap;
 }
 
-.mageforge-toolbar-menu-credit-heart {
-  color: var(--mageforge-color-red);
-}
-
 .mageforge-toolbar-menu-credit-link {
-  color: var(--mageforge-color-slate-400);
+  color: var(--mageforge-text-secondary);
+  font-weight: 500;
   text-decoration: none;
-  transition: color 0.15s ease;
+  transition: color 0.14s ease;
 }
 
 .mageforge-toolbar-menu-credit-link:hover {

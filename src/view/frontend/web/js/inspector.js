@@ -1,9 +1,5 @@
 /**
- * MageForge Inspector - Frontend Element Inspector for Magento Development
- *
- * Alpine.js component for inspecting templates, blocks, and modules.
- * Logic is split across modules under ./inspector/ and mixed into the
- * Alpine component via object spread.
+ * MageForge Inspector - Unified DevTools Element & Magento Block Inspector
  */
 
 import { domMethods } from "./inspector/dom.js";
@@ -17,36 +13,36 @@ import { draggableMethods } from "./inspector/draggable.js";
 import { ideMethods } from "./inspector/ide.js";
 import { blockDataMap } from "./inspector/blockData.js";
 
-// Extracted into a named function so it can be called either from the
-// alpine:init event (normal case) or immediately when Alpine has already
-// started (e.g. Hyvä themes where Alpine loads before this deferred script).
+const ICON_PICKER_CURSOR =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l7.07 17 2.51-7.39L21 11.07z"></path><path d="M13.5 13.5L19 19"></path></svg>';
+
 function _registerMageforgeInspector() {
   Alpine.data("mageforgeInspector", () => ({
-    // ====================================================================
-    // State
-    // ====================================================================
     isOpen: false,
     isPickerActive: false,
-    isPinned: false, // Badge is locked after clicking an element
+    isPinned: false,
     hoveredElement: null,
     selectedElement: null,
+    previewElement: null,
+    childStepStack: [],
     highlightBox: null,
+    hoverHud: null,
     infoBadge: null,
     mouseMoveHandler: null,
     clickHandler: null,
     keydownHandler: null,
     hoverTimeout: null,
-    hoverDelay: 50, // ms delay for accurate position calculation
+    hoverDelay: 24,
     lastBadgeUpdate: 0,
-    badgeUpdateDelay: 150, // ms delay to prevent flickering
-    activeTab: "structure", // Current active tab in inspector
+    badgeUpdateDelay: 120,
+    activeTab: "structure",
     panelData: {
       template: "",
       block: "",
       module: "",
     },
 
-    // Dragging & Connector State
+    // Legacy draggable state (for standalone fallback mode)
     isDragging: false,
     dragStartX: 0,
     dragStartY: 0,
@@ -59,44 +55,46 @@ function _registerMageforgeInspector() {
     connectorScrollHandler: null,
 
     // Performance Thresholds
-    PERF_RENDER_TIME_GOOD: 50, // ms
-    PERF_RENDER_TIME_WARNING: 200, // ms
-    PERF_DOM_COMPLEXITY_LOW: 50, // nodes
-    PERF_DOM_COMPLEXITY_HIGH: 200, // nodes
-    PERF_DOM_DEPTH_WARNING: 10, // levels
+    PERF_RENDER_TIME_GOOD: 50,
+    PERF_RENDER_TIME_WARNING: 200,
+    PERF_DOM_COMPLEXITY_LOW: 50,
+    PERF_DOM_COMPLEXITY_HIGH: 200,
+    PERF_DOM_DEPTH_WARNING: 10,
 
     // Browser Metrics tracking
     webVitals: {
       lcp: null,
       cls: [],
       fcp: null,
-      elementTimings: [], // Element Timing API results
+      elementTimings: [],
     },
     longTasks: [],
     resourceMetrics: null,
     pageTimings: null,
     performanceObservers: [],
 
-    // Window event handler refs (for cleanup)
+    // Event listener refs
     _inspectorStateHandler: null,
-
-    // ====================================================================
-    // Lifecycle
-    // ====================================================================
+    _toggleInspectorHandler: null,
+    _inspectElementHandler: null,
+    _previewElementHandler: null,
+    _clearInspectorHandler: null,
+    _themeChangeHandler: null,
+    _ideSettingsSyncHandler: null,
+    _toolbarReadyHandler: null,
+    _viewportSyncHandler: null,
 
     init() {
-      // Bind event handlers to preserve context
       this.mouseMoveHandler = (e) => this.handleMouseMove(e);
       this.clickHandler = (e) => this.handleClick(e);
 
       this.setupKeyboardShortcuts();
       this.initIdeIntegration();
       this.createHighlightBox();
+      this.createHoverHud();
       this.createInfoBadge();
       this.initWebVitalsTracking();
 
-      // Defer page timings until the load event so that loadEventEnd and
-      // domContentLoadedEventEnd are actually populated by the browser.
       if (document.readyState === "complete") {
         setTimeout(() => this.cachePageTimings(), 0);
       } else {
@@ -107,16 +105,22 @@ function _registerMageforgeInspector() {
         );
       }
 
-      // Listen for inspector-state sync from toolbar
+      // Sync Dock button state
       this._inspectorStateHandler = (e) => {
         if (this._inspectorFloatButton) {
+          const isActive = Boolean(e.detail?.active);
+          const isPinned = Boolean(e.detail?.pinned);
           this._inspectorFloatButton.classList.toggle(
             "mageforge-active",
-            e.detail.active,
+            isActive,
+          );
+          this._inspectorFloatButton.classList.toggle(
+            "mageforge-pinned",
+            isPinned,
           );
           this._inspectorFloatButton.setAttribute(
             "aria-pressed",
-            e.detail.active ? "true" : "false",
+            isActive ? "true" : "false",
           );
         }
       };
@@ -125,76 +129,142 @@ function _registerMageforgeInspector() {
         this._inspectorStateHandler,
       );
 
-      // Append inspector button to toolbar container.
-      // The toolbar initialises before the inspector, but guard with a
-      // MutationObserver fallback for edge cases where it hasn't rendered yet.
-      this._appendInspectorButton();
+      // External toggle request (from Overview quick action)
+      this._toggleInspectorHandler = () => {
+        this.toggleInspector();
+      };
+      window.addEventListener(
+        "mageforge:toolbar:toggle-inspector",
+        this._toggleInspectorHandler,
+      );
 
-      // Dispatch init event for Hyvä integration
+      // Inspect specific element (from Block Explorer or Audit Finding)
+      this._inspectElementHandler = (e) => {
+        const el = e.detail?.element;
+        if (!el || !el.isConnected) return;
+        this.selectElementForInspection(el, {
+          scrollIntoView: Boolean(e.detail?.scrollIntoView),
+          openPanel: e.detail?.openPanel !== false,
+        });
+      };
+      window.addEventListener(
+        "mageforge:toolbar:inspect-element",
+        this._inspectElementHandler,
+      );
+
+      // Hover preview from Block Explorer / Breadcrumbs
+      this._previewElementHandler = (e) => {
+        this.setPreviewElement(e.detail?.element || null);
+      };
+      window.addEventListener(
+        "mageforge:toolbar:preview-element",
+        this._previewElementHandler,
+      );
+
+      // Clear inspector selection (from Dock Clear button)
+      this._clearInspectorHandler = () => {
+        this.closeInspector();
+      };
+      window.addEventListener(
+        "mageforge:toolbar:clear-inspector",
+        this._clearInspectorHandler,
+      );
+
+      // Sync theme changes from Toolbar
+      this._themeChangeHandler = (e) => {
+        const theme = e.detail?.theme;
+        if (!theme) return;
+        this.$el?.setAttribute("data-theme", theme);
+        this.infoBadge?.setAttribute("data-theme", theme);
+      };
+      window.addEventListener(
+        "mageforge:toolbar:theme-change",
+        this._themeChangeHandler,
+      );
+
+      // Sync IDE & target theme changes saved from Settings tab
+      this._ideSettingsSyncHandler = () => {
+        this.ideSettings = this.loadIdeSettings();
+        this.selectedOverrideTheme = this.resolveInitialTargetTheme();
+        this.renderInspectorView(this.getDisplayedBadgeElement());
+      };
+      window.addEventListener(
+        "mageforge:toolbar:ide-settings-updated",
+        this._ideSettingsSyncHandler,
+      );
+
+      // Re-attach button & host view if Toolbar initialises after Inspector
+      this._toolbarReadyHandler = () => {
+        this._appendInspectorButton();
+        this.renderInspectorView(this.getDisplayedBadgeElement());
+      };
+      window.addEventListener(
+        "mageforge:toolbar:ready",
+        this._toolbarReadyHandler,
+      );
+
+      // Keep highlight box locked to viewport coordinates on scroll/resize
+      this._viewportSyncHandler = () => this.syncActiveHighlightPosition();
+      window.addEventListener("scroll", this._viewportSyncHandler, {
+        passive: true,
+        capture: true,
+      });
+      window.addEventListener("resize", this._viewportSyncHandler, {
+        passive: true,
+      });
+
+      this._appendInspectorButton();
+      this.renderInspectorView(null);
+
       this.$dispatch("mageforge:inspector:init");
     },
 
     _createInspectorFloatButton() {
-      // Use div instead of button to avoid Luma/theme button CSS overrides
-      const btn = document.createElement("div");
+      const btn = document.createElement("button");
+      btn.type = "button";
       btn.className = "mageforge-inspector-float-button";
-      btn.title = "Activate Inspector";
-      btn.setAttribute("role", "button");
-      btn.setAttribute("tabindex", "0");
+      btn.title = "Inspect Magento blocks & templates on page";
+      btn.setAttribute("aria-label", "Toggle Element Inspector");
       btn.setAttribute("aria-pressed", "false");
-      btn.innerHTML = `
-                <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" fill="currentColor" height="20" width="20">
-                    <g stroke-width="0"></g>
-                    <g stroke-linecap="round" stroke-linejoin="round"></g>
-                    <g>
-                        <path fill-rule="evenodd" clip-rule="evenodd" d="M1 3l1-1h12l1 1v6h-1V3H2v8h5v1H2l-1-1V3zm14.707 9.707L9 6v9.414l2.707-2.707h4zM10 13V8.414l3.293 3.293h-2L10 13z"></path>
-                    </g>
-                </svg>
-                <span>Inspector</span>
-            `;
+      btn.innerHTML = `${ICON_PICKER_CURSOR}<span class="mageforge-dock-btn-label">Inspector</span>`;
       btn.onclick = (e) => {
         e.preventDefault();
         e.stopPropagation();
         this.toggleInspector();
       };
-      btn.onkeydown = (e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          e.stopPropagation();
-          this.toggleInspector();
-        }
-        if (e.key === " ") {
-          e.preventDefault(); // prevent page scroll on Space
-        }
-      };
-      btn.onkeyup = (e) => {
-        if (e.key === " ") {
-          e.stopPropagation();
-          this.toggleInspector();
-        }
-      };
       return btn;
     },
 
     _appendInspectorButton() {
-      const _attach = (container) => {
-        container.querySelector(".mageforge-inspector-float-button")?.remove();
+      const _attach = (slot) => {
+        document
+          .querySelectorAll(".mageforge-inspector-float-button")
+          .forEach((b) => b.remove());
         this._inspectorFloatButton = this._createInspectorFloatButton();
-        container.appendChild(this._inspectorFloatButton);
+        slot.appendChild(this._inspectorFloatButton);
+        this.updateFloatingButton();
       };
 
-      const toolbarContainer = document.querySelector(".mageforge-toolbar");
-      if (toolbarContainer) {
-        _attach(toolbarContainer);
+      const slot =
+        document.querySelector("[data-dock-inspector-slot]") ||
+        document.querySelector(".mageforge-toolbar-dock") ||
+        document.querySelector(".mageforge-toolbar");
+      if (slot) {
+        _attach(slot);
         return;
       }
 
-      // Toolbar not in DOM yet – wait for it
+      if (this._buttonObserver) return;
       const observer = new MutationObserver(() => {
-        const container = document.querySelector(".mageforge-toolbar");
-        if (container) {
+        const target =
+          document.querySelector("[data-dock-inspector-slot]") ||
+          document.querySelector(".mageforge-toolbar-dock") ||
+          document.querySelector(".mageforge-toolbar");
+        if (target) {
           observer.disconnect();
-          _attach(container);
+          this._buttonObserver = null;
+          _attach(target);
+          this.renderInspectorView(this.getDisplayedBadgeElement());
         }
       });
       observer.observe(document.body, { childList: true, subtree: true });
@@ -202,66 +272,70 @@ function _registerMageforgeInspector() {
     },
 
     destroy() {
-      // Remove window event listeners
-      if (this._inspectorStateHandler) {
-        window.removeEventListener(
-          "mageforge:toolbar:inspector-state",
-          this._inspectorStateHandler,
-        );
-        this._inspectorStateHandler = null;
+      const windowEvents = [
+        ["mageforge:toolbar:inspector-state", this._inspectorStateHandler],
+        ["mageforge:toolbar:toggle-inspector", this._toggleInspectorHandler],
+        ["mageforge:toolbar:inspect-element", this._inspectElementHandler],
+        ["mageforge:toolbar:preview-element", this._previewElementHandler],
+        ["mageforge:toolbar:clear-inspector", this._clearInspectorHandler],
+        ["mageforge:toolbar:theme-change", this._themeChangeHandler],
+        [
+          "mageforge:toolbar:ide-settings-updated",
+          this._ideSettingsSyncHandler,
+        ],
+        ["mageforge:toolbar:ready", this._toolbarReadyHandler],
+      ];
+      windowEvents.forEach(([evt, fn]) => {
+        if (fn) window.removeEventListener(evt, fn);
+      });
+
+      if (this._viewportSyncHandler) {
+        window.removeEventListener("scroll", this._viewportSyncHandler, {
+          capture: true,
+        });
+        window.removeEventListener("resize", this._viewportSyncHandler);
+        this._viewportSyncHandler = null;
       }
 
-      // Disconnect button injection observer if still running
       if (this._buttonObserver) {
         this._buttonObserver.disconnect();
         this._buttonObserver = null;
       }
 
-      // Clear pending hover timeout
       if (this.hoverTimeout) {
         clearTimeout(this.hoverTimeout);
         this.hoverTimeout = null;
       }
 
-      // Remove keyboard listener
       if (this.keydownHandler) {
         document.removeEventListener("keydown", this.keydownHandler);
       }
 
-      // Disconnect all PerformanceObservers
       this.performanceObservers.forEach((observer) => observer.disconnect());
       this.performanceObservers = [];
 
-      // Close inspector and clean up active event listeners
-      if (this.isOpen || this.isPinned) {
+      if (this.isOpen || this.isPinned || this.isPickerActive) {
         this.closeInspector();
       }
 
-      // Remove injected DOM elements
-      if (this.highlightBox) {
-        this.highlightBox.remove();
-        this.highlightBox = null;
-      }
-      if (this.infoBadge) {
-        this.infoBadge.remove();
-        this.infoBadge = null;
-      }
-      if (this.connectorSvg) {
-        this.connectorSvg.remove();
-        this.connectorSvg = null;
-      }
-      if (this._inspectorFloatButton) {
-        this._inspectorFloatButton.remove();
-        this._inspectorFloatButton = null;
-      }
+      this.highlightBox?.remove();
+      this.highlightBox = null;
+      this.hoverHud?.remove();
+      this.hoverHud = null;
+      this.infoBadge?.remove();
+      this.infoBadge = null;
+      this.connectorSvg?.remove();
+      this.connectorSvg = null;
+      this._inspectorFloatButton?.remove();
+      this._inspectorFloatButton = null;
     },
 
-    // ====================================================================
-    // Panel Data
-    // ====================================================================
-
     updatePanelData(element) {
-      const data = blockDataMap.get(element);
+      const block = element ? this.findBlockForElement(element) : null;
+      if (element && block?.data) {
+        blockDataMap.set(element, block.data);
+      }
+      const data = element ? blockDataMap.get(element) : null;
 
       if (!data) {
         this.panelData.template = "N/A";
@@ -275,10 +349,6 @@ function _registerMageforgeInspector() {
       this.panelData.module = data.module || "N/A";
     },
 
-    // ====================================================================
-    // Mixins
-    // ====================================================================
-
     ...domMethods,
     ...uiMethods,
     ...pickerMethods,
@@ -291,11 +361,6 @@ function _registerMageforgeInspector() {
   }));
 }
 
-// If Alpine has already initialised (e.g. it was loaded by Hyvä before this
-// deferred script executed), register the component straight away and
-// re-initialise any [x-data="mageforgeInspector"] elements that Alpine skipped
-// because the component was not yet registered at that point.
-// Otherwise, register on alpine:init which fires before Alpine processes the DOM.
 if (typeof Alpine !== "undefined") {
   _registerMageforgeInspector();
   document

@@ -1,8 +1,9 @@
 /**
- * MageForge Toolbar - Theme Overrides
+ * MageForge DevTools - Light & Auto Theme Overrides
  *
- * Light mode and auto mode color scheme overrides for the menu popup.
- * The burger button intentionally stays dark for visibility.
+ * Semantic surface, border, and typography token overrides for Light and Auto
+ * colour schemes. The floating Dock Pill intentionally remains dark obsidian
+ * glass for crisp contrast over both light and dark storefronts.
  *
  * @package OpenForgeProject\MageForge
  * @license GPL-3.0
@@ -12,143 +13,66 @@
    Light Mode
    ========================================================================== */
 
-.mageforge-toolbar[data-theme="light"] .mageforge-toolbar-menu {
+.mageforge-toolbar[data-theme="light"] .mageforge-toolbar-menu,
+.mageforge-inspector[data-theme="light"] {
   --mageforge-bg-dark: #ffffff;
-  --mageforge-bg-dark-alt: #f1f5f9;
-  --mageforge-border-color: rgba(var(--mageforge-color-black-rgb), 0.1);
-  --mageforge-border-glass: rgba(var(--mageforge-color-black-rgb), 0.12);
-  --mageforge-surface-glass: rgba(var(--mageforge-color-black-rgb), 0.04);
-  --mageforge-surface-glass-hover: rgba(var(--mageforge-color-black-rgb), 0.07);
-  --mageforge-shadow-sm: rgba(var(--mageforge-color-black-rgb), 0.08);
-  --mageforge-shadow-md: rgba(var(--mageforge-color-black-rgb), 0.13);
+  --mageforge-bg-dark-alt: #f8fafc;
+  --mageforge-surface-panel: #ffffff;
+  --mageforge-surface-sidebar: #f8fafc;
+  --mageforge-surface-card: #f8fafc;
+  --mageforge-surface-card-hover: #f1f5f9;
+  --mageforge-surface-elevated: #ffffff;
+  --mageforge-surface-input: #ffffff;
+  --mageforge-surface-code: #f1f5f9;
+  --mageforge-surface-glass: rgba(var(--mageforge-color-black-rgb), 0.035);
+  --mageforge-surface-glass-hover: rgba(
+    var(--mageforge-color-black-rgb),
+    0.065
+  );
+  --mageforge-text-primary: #0f172a;
+  --mageforge-text-secondary: #334155;
+  --mageforge-text-muted: #64748b;
+  --mageforge-text-subtle: #94a3b8;
+  --mageforge-border-color: rgba(var(--mageforge-color-black-rgb), 0.09);
+  --mageforge-border-glass: rgba(var(--mageforge-color-black-rgb), 0.13);
+  --mageforge-border-strong: rgba(var(--mageforge-color-black-rgb), 0.2);
+  --mageforge-shadow-sm: rgba(var(--mageforge-color-black-rgb), 0.07);
+  --mageforge-shadow-md: rgba(var(--mageforge-color-black-rgb), 0.12);
   --mageforge-shadow-lg: rgba(var(--mageforge-color-black-rgb), 0.18);
-  --mageforge-color-white: #0f172a;
-  --mageforge-color-slate-400: #64748b;
-}
-
-/* Sidebar: slightly offset from the white content area */
-.mageforge-toolbar[data-theme="light"] .mageforge-toolbar-tab-nav {
-  background: #f8fafc;
-}
-
-/* Home tab active: white alpha value invisible on light background */
-.mageforge-toolbar[data-theme="light"]
-  .mageforge-toolbar-tab-btn[data-tab="home"].mageforge-tab-active {
-  background: rgba(var(--mageforge-color-black-rgb), 0.07);
-}
-
-/* Group tab active: slightly increase alpha for better visibility */
-.mageforge-toolbar[data-theme="light"]
-  .mageforge-toolbar-tab-btn[data-tab="wcag"].mageforge-tab-active {
-  background: rgba(var(--mageforge-color-purple-rgb), 0.14);
-}
-
-.mageforge-toolbar[data-theme="light"]
-  .mageforge-toolbar-tab-btn[data-tab="html-quality"].mageforge-tab-active {
-  background: rgba(var(--mageforge-color-blue-rgb), 0.14);
-}
-
-.mageforge-toolbar[data-theme="light"]
-  .mageforge-toolbar-tab-btn[data-tab="performance"].mageforge-tab-active {
-  background: rgba(var(--mageforge-color-orange-rgb), 0.14);
-}
-
-.mageforge-toolbar[data-theme="light"]
-  .mageforge-toolbar-tab-btn[data-tab="seo"].mageforge-tab-active {
-  background: rgba(var(--mageforge-color-teal-rgb), 0.14);
-}
-
-/* Theme toggle pill: replace hardcoded white alpha with dark */
-.mageforge-toolbar[data-theme="light"] .mageforge-segmented-toggle,
-.mageforge-toolbar[data-theme="light"] .mageforge-theme-icon-group {
-  background: rgba(var(--mageforge-color-black-rgb), 0.06);
-}
-
-.mageforge-toolbar[data-theme="light"] .mageforge-segmented-btn:hover,
-.mageforge-toolbar[data-theme="light"] .mageforge-theme-icon-btn:hover {
-  background: rgba(var(--mageforge-color-black-rgb), 0.08);
-}
-
-/* Gradient buttons: explicitly keep text colour white (do not inherit #0f172a) */
-.mageforge-toolbar[data-theme="light"] .mageforge-toolbar-menu-run-all,
-.mageforge-toolbar[data-theme="light"] .mageforge-home-check-btn,
-.mageforge-toolbar[data-theme="light"] .mageforge-group-run-btn {
-  color: #ffffff;
-}
-
-.mageforge-toolbar[data-theme="light"] .mageforge-toolbar-menu-toggle {
-  background: var(--mageforge-toggle-bg-off-light);
+  --mageforge-toggle-bg-off: var(--mageforge-toggle-bg-off-light);
 }
 
 /* ============================================================================
    Auto Mode – Light System Preference
-   * NOTE: Keep these custom-property overrides in sync with the [data-theme="light"] block above.
    ========================================================================== */
 
 @media (prefers-color-scheme: light) {
-  .mageforge-toolbar[data-theme="auto"] .mageforge-toolbar-menu {
+  .mageforge-toolbar[data-theme="auto"] .mageforge-toolbar-menu,
+  .mageforge-inspector[data-theme="auto"] {
     --mageforge-bg-dark: #ffffff;
-    --mageforge-bg-dark-alt: #f1f5f9;
-    --mageforge-border-color: rgba(var(--mageforge-color-black-rgb), 0.1);
-    --mageforge-border-glass: rgba(var(--mageforge-color-black-rgb), 0.12);
-    --mageforge-surface-glass: rgba(var(--mageforge-color-black-rgb), 0.04);
+    --mageforge-bg-dark-alt: #f8fafc;
+    --mageforge-surface-panel: #ffffff;
+    --mageforge-surface-sidebar: #f8fafc;
+    --mageforge-surface-card: #f8fafc;
+    --mageforge-surface-card-hover: #f1f5f9;
+    --mageforge-surface-elevated: #ffffff;
+    --mageforge-surface-input: #ffffff;
+    --mageforge-surface-code: #f1f5f9;
+    --mageforge-surface-glass: rgba(var(--mageforge-color-black-rgb), 0.035);
     --mageforge-surface-glass-hover: rgba(
       var(--mageforge-color-black-rgb),
-      0.07
+      0.065
     );
-    --mageforge-shadow-sm: rgba(var(--mageforge-color-black-rgb), 0.08);
-    --mageforge-shadow-md: rgba(var(--mageforge-color-black-rgb), 0.13);
+    --mageforge-text-primary: #0f172a;
+    --mageforge-text-secondary: #334155;
+    --mageforge-text-muted: #64748b;
+    --mageforge-text-subtle: #94a3b8;
+    --mageforge-border-color: rgba(var(--mageforge-color-black-rgb), 0.09);
+    --mageforge-border-glass: rgba(var(--mageforge-color-black-rgb), 0.13);
+    --mageforge-border-strong: rgba(var(--mageforge-color-black-rgb), 0.2);
+    --mageforge-shadow-sm: rgba(var(--mageforge-color-black-rgb), 0.07);
+    --mageforge-shadow-md: rgba(var(--mageforge-color-black-rgb), 0.12);
     --mageforge-shadow-lg: rgba(var(--mageforge-color-black-rgb), 0.18);
-    --mageforge-color-white: #0f172a;
-    --mageforge-color-slate-400: #64748b;
-  }
-
-  .mageforge-toolbar[data-theme="auto"] .mageforge-toolbar-tab-nav {
-    background: #f8fafc;
-  }
-
-  .mageforge-toolbar[data-theme="auto"]
-    .mageforge-toolbar-tab-btn[data-tab="home"].mageforge-tab-active {
-    background: rgba(var(--mageforge-color-black-rgb), 0.07);
-  }
-
-  .mageforge-toolbar[data-theme="auto"]
-    .mageforge-toolbar-tab-btn[data-tab="wcag"].mageforge-tab-active {
-    background: rgba(var(--mageforge-color-purple-rgb), 0.14);
-  }
-
-  .mageforge-toolbar[data-theme="auto"]
-    .mageforge-toolbar-tab-btn[data-tab="html-quality"].mageforge-tab-active {
-    background: rgba(var(--mageforge-color-blue-rgb), 0.14);
-  }
-
-  .mageforge-toolbar[data-theme="auto"]
-    .mageforge-toolbar-tab-btn[data-tab="performance"].mageforge-tab-active {
-    background: rgba(var(--mageforge-color-orange-rgb), 0.14);
-  }
-
-  .mageforge-toolbar[data-theme="auto"]
-    .mageforge-toolbar-tab-btn[data-tab="seo"].mageforge-tab-active {
-    background: rgba(var(--mageforge-color-teal-rgb), 0.14);
-  }
-
-  .mageforge-toolbar[data-theme="auto"] .mageforge-segmented-toggle,
-  .mageforge-toolbar[data-theme="auto"] .mageforge-theme-icon-group {
-    background: rgba(var(--mageforge-color-black-rgb), 0.06);
-  }
-
-  .mageforge-toolbar[data-theme="auto"] .mageforge-segmented-btn:hover,
-  .mageforge-toolbar[data-theme="auto"] .mageforge-theme-icon-btn:hover {
-    background: rgba(var(--mageforge-color-black-rgb), 0.08);
-  }
-
-  .mageforge-toolbar[data-theme="auto"] .mageforge-toolbar-menu-run-all,
-  .mageforge-toolbar[data-theme="auto"] .mageforge-home-check-btn,
-  .mageforge-toolbar[data-theme="auto"] .mageforge-group-run-btn {
-    color: #ffffff;
-  }
-
-  .mageforge-toolbar[data-theme="auto"] .mageforge-toolbar-menu-toggle {
-    background: var(--mageforge-toggle-bg-off-light);
+    --mageforge-toggle-bg-off: var(--mageforge-toggle-bg-off-light);
   }
 }

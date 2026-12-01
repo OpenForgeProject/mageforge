@@ -239,7 +239,7 @@ export default {
     const allFocusable = Array.from(
       document.querySelectorAll(FOCUSABLE_SELECTOR),
     )
-      .filter((el) => !el.closest(".mageforge-toolbar"))
+      .filter((el) => !el.closest(".mageforge-toolbar, .mageforge-inspector"))
       .filter((el) => getTabIndex(el) >= 0)
       .filter(isVisible);
 

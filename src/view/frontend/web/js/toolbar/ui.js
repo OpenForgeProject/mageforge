@@ -2,10 +2,14 @@ import { buildMethods } from "./ui/build.js";
 import { scoreMethods } from "./ui/score.js";
 import { itemMethods } from "./ui/items.js";
 import { controls } from "./ui/controls.js";
+import { blockExplorerMethods } from "./ui/blocks.js";
+import { settingsMethods } from "./ui/settings.js";
 
 export const uiMethods = {
   ...buildMethods,
   ...scoreMethods,
   ...itemMethods,
   ...controls,
+  ...blockExplorerMethods,
+  ...settingsMethods,
 };

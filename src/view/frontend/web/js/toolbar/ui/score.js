@@ -44,11 +44,13 @@ export const scoreMethods = {
       ".mageforge-health-gauge-progress",
     );
     const needle = this.menu.querySelector(".mageforge-health-gauge-needle");
-    if (progress)
+    if (progress) {
+      progress.style.opacity = "1";
       progress.setAttribute(
         "stroke-dasharray",
         `${((score / 100) * GAUGE_ARC_LENGTH).toFixed(2)} ${GAUGE_ARC_LENGTH}`,
       );
+    }
     if (needle) {
       const rad = (1 - score / 100) * Math.PI;
       needle.setAttribute("x2", (60 + 45 * Math.cos(rad)).toFixed(1));
@@ -65,18 +67,32 @@ export const scoreMethods = {
         this._applyScoreColorClass(el, score);
       });
 
-    // Circular rings in audit panel headers
-    this.menu.querySelectorAll(".mageforge-score-ring").forEach((ring) => {
-      ring.setAttribute(
-        "stroke-dasharray",
-        `${((score / 100) * SCORE_RING_CIRCUMFERENCE).toFixed(2)} ${SCORE_RING_CIRCUMFERENCE}`,
+    // Sync Dock Score Pill
+    if (this._dockScorePillEl) {
+      this._dockScorePillEl.textContent = String(score);
+      this._dockScorePillEl.classList.remove(
+        "mageforge-dock-pill--good",
+        "mageforge-dock-pill--mid",
+        "mageforge-dock-pill--low",
       );
-    });
-    this.menu.querySelectorAll(".mageforge-score-value").forEach((el) => {
-      const number = el.querySelector(".mageforge-score-number");
-      if (number) number.textContent = score;
-      this._applyScoreColorClass(el, score);
-    });
+      this._dockScorePillEl.classList.add(
+        score >= 90
+          ? "mageforge-dock-pill--good"
+          : score >= 50
+            ? "mageforge-dock-pill--mid"
+            : "mageforge-dock-pill--low",
+      );
+    }
+
+    // Circular rings in audit panel headers — only update rings that belong to global overview if any
+    this.menu
+      .querySelectorAll('[data-panel="home"] .mageforge-score-ring')
+      .forEach((ring) => {
+        ring.setAttribute(
+          "stroke-dasharray",
+          `${((score / 100) * SCORE_RING_CIRCUMFERENCE).toFixed(2)} ${SCORE_RING_CIRCUMFERENCE}`,
+        );
+      });
   },
 
   /**
@@ -97,6 +113,7 @@ export const scoreMethods = {
 
     const ring = panel.querySelector(".mageforge-score-ring");
     if (ring) {
+      ring.style.opacity = scored ? "1" : "0";
       ring.setAttribute(
         "stroke-dasharray",
         `${((value / 100) * SCORE_RING_CIRCUMFERENCE).toFixed(2)} ${SCORE_RING_CIRCUMFERENCE}`,
@@ -136,8 +153,10 @@ export const scoreMethods = {
       ".mageforge-health-gauge-progress",
     );
     const needle = this.menu.querySelector(".mageforge-health-gauge-needle");
-    if (progress)
+    if (progress) {
+      progress.style.opacity = "0";
       progress.setAttribute("stroke-dasharray", `0 ${GAUGE_ARC_LENGTH}`);
+    }
     if (needle) needle.setAttribute("opacity", "0");
     this.menu
       .querySelectorAll(".mageforge-toolbar-health-score-number")
@@ -145,6 +164,7 @@ export const scoreMethods = {
         el.textContent = "--";
       });
     this.menu.querySelectorAll(".mageforge-score-ring").forEach((ring) => {
+      ring.style.opacity = "0";
       ring.setAttribute("stroke-dasharray", `0 ${SCORE_RING_CIRCUMFERENCE}`);
     });
     this.menu.querySelectorAll(".mageforge-score-number").forEach((el) => {
@@ -166,6 +186,16 @@ export const scoreMethods = {
 
     // Clear dashboard issues list
     if (this.dashboardIssuesEl) this.dashboardIssuesEl.innerHTML = "";
+
+    // Reset Dock Score Pill
+    if (this._dockScorePillEl) {
+      this._dockScorePillEl.textContent = "--";
+      this._dockScorePillEl.classList.remove(
+        "mageforge-dock-pill--good",
+        "mageforge-dock-pill--mid",
+        "mageforge-dock-pill--low",
+      );
+    }
 
     // Reset all navigation badges
     this.updateHomeSummary();

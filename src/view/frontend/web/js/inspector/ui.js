@@ -1,136 +1,92 @@
 /**
- * MageForge Inspector - UI Element Creation & Badge Positioning
+ * MageForge Inspector - Highlight Overlay, Hover-HUD Pill & Unified Panel View
  */
 
 import { blockDataMap } from "./blockData.js";
 
+const ICON_PICKER =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l7.07 17 2.51-7.39L21 11.07z"></path><path d="M13.5 13.5L19 19"></path></svg>';
+
+const ICON_ARROW_UP =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"></polyline></svg>';
+
+const ICON_ARROW_DOWN =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>';
+
+const ICON_LOCATE =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path></svg>';
+
+const ICON_LAYERS =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>';
+
+function formatElementTagSelector(el) {
+  if (!el || !el.tagName) return "element";
+  const tag = el.tagName.toLowerCase();
+  if (el.id) return `<${tag}#${el.id}>`;
+  const cls = Array.from(el.classList || [])
+    .filter((c) => !c.startsWith("mageforge"))
+    .slice(0, 2)
+    .join(".");
+  return cls ? `<${tag}.${cls}>` : `<${tag}>`;
+}
+
+function formatShortTemplatePath(templatePath) {
+  if (!templatePath) return "";
+  const normalized = templatePath.replace(/\\/g, "/");
+  const idx = normalized.indexOf("/templates/");
+  if (idx !== -1) return normalized.slice(idx + "/templates/".length);
+  const parts = normalized.split("/");
+  return parts.length > 3 ? parts.slice(-3).join("/") : normalized;
+}
+
 export const uiMethods = {
-  /**
-   * Create highlight overlay box
-   */
   createHighlightBox() {
     this.highlightBox = document.createElement("div");
-    this.highlightBox.className =
-      "mageforge-inspector mageforge-inspector-highlight";
-
-    // Propagate theme from root element to injected body element
-    if (this.$el && this.$el.hasAttribute("data-theme")) {
-      this.highlightBox.setAttribute(
-        "data-theme",
-        this.$el.getAttribute("data-theme"),
-      );
-    }
-
+    this.highlightBox.className = "mageforge-inspector-highlight";
     this.highlightBox.style.display = "none";
-
     document.body.appendChild(this.highlightBox);
   },
 
-  /**
-   * Create info badge overlay
-   */
+  createHoverHud() {
+    this.hoverHud = document.createElement("div");
+    this.hoverHud.className = "mageforge-inspector-hover-hud";
+    this.hoverHud.style.display = "none";
+    document.body.appendChild(this.hoverHud);
+  },
+
   createInfoBadge() {
     this.infoBadge = document.createElement("div");
     this.infoBadge.className =
       "mageforge-inspector mageforge-inspector-info-badge";
-
-    // Propagate theme from root element to injected body element
-    if (this.$el && this.$el.hasAttribute("data-theme")) {
+    if (this.$el?.hasAttribute("data-theme")) {
       this.infoBadge.setAttribute(
         "data-theme",
         this.$el.getAttribute("data-theme"),
       );
     }
-
     this.infoBadge.style.display = "none";
-
-    // Create arrow element
-    const arrow = document.createElement("div");
-    arrow.className = "mageforge-inspector-arrow";
-    this.infoBadge.appendChild(arrow);
-
     document.body.appendChild(this.infoBadge);
   },
 
-  /**
-   * Notify the toolbar about the current inspector open/closed state
-   */
+  getUnifiedHost() {
+    return document.querySelector("[data-inspector-host]");
+  },
+
   updateFloatingButton() {
     window.dispatchEvent(
       new CustomEvent("mageforge:toolbar:inspector-state", {
-        detail: { active: this.isOpen },
+        detail: {
+          active: Boolean(this.isPickerActive),
+          pinned: Boolean(this.isPinned && this.selectedElement),
+        },
       }),
     );
   },
 
-  /**
-   * Show highlight overlay on element
-   */
-  showHighlight(element) {
-    // If element has display:contents, use first child for dimensions
-    let targetElement = element;
-    const style = window.getComputedStyle(element);
-
-    if (style.display === "contents" && element.children.length > 0) {
-      targetElement = element.children[0];
-    }
-
-    const rect = targetElement.getBoundingClientRect();
-
-    // Only show if element has dimensions
-    if (rect.width === 0 || rect.height === 0) {
-      return;
-    }
-
-    this.highlightBox.style.display = "block";
-    this.highlightBox.style.top = `${rect.top + window.scrollY}px`;
-    this.highlightBox.style.left = `${rect.left + window.scrollX}px`;
-    this.highlightBox.style.width = `${rect.width}px`;
-    this.highlightBox.style.height = `${rect.height}px`;
-  },
-
-  /**
-   * Hide highlight overlay
-   */
-  hideHighlight() {
-    if (this.highlightBox) {
-      this.highlightBox.style.display = "none";
-    }
-    if (this.infoBadge) {
-      this.infoBadge.style.display = "none";
-    }
-  },
-
-  /**
-   * Show info badge with element details
-   */
-  showInfoBadge(element) {
-    const rect = this.getElementRect(element);
-    const elementId = element.getAttribute("data-mageforge-id");
-
-    // Only rebuild badge content if it's a different element.
-    // For PageBuilder fallback elements that lack data-mageforge-id, use element
-    // reference comparison to avoid rebuilding on every hover/click.
-    const isSame =
-      elementId !== null
-        ? this.infoBadge.dataset.currentElement === elementId
-        : this.infoBadge._currentElement === element;
-
-    if (!isSame) {
-      this.ideStatusMessage = null;
-      this.pendingIdeOpenPath = null;
-      this.buildBadgeContent(element);
-      this.infoBadge.dataset.currentElement = elementId ?? "";
-      this.infoBadge._currentElement = element;
-    }
-
-    this.positionBadge(rect);
-  },
-
-  /**
-   * Get element rectangle (handles display:contents)
-   */
   getElementRect(element) {
+    if (!element || !element.isConnected) {
+      return { top: 0, left: 0, bottom: 0, right: 0, width: 0, height: 0 };
+    }
     let targetElement = element;
     const style = window.getComputedStyle(element);
     if (style.display === "contents" && element.children.length > 0) {
@@ -139,11 +95,221 @@ export const uiMethods = {
     return targetElement.getBoundingClientRect();
   },
 
-  /**
-   * Build badge content with element metadata
-   */
+  showHighlight(element, mode = "hover") {
+    if (!this.highlightBox || !element || !element.isConnected) return;
+
+    const rect = this.getElementRect(element);
+    if (rect.width === 0 || rect.height === 0) {
+      this.highlightBox.style.display = "none";
+      return;
+    }
+
+    this.highlightBox.classList.toggle("is-pinned", mode === "pinned");
+    this.highlightBox.classList.toggle("is-preview", mode === "preview");
+    this.highlightBox.style.display = "block";
+    this.highlightBox.style.top = `${rect.top}px`;
+    this.highlightBox.style.left = `${rect.left}px`;
+    this.highlightBox.style.width = `${rect.width}px`;
+    this.highlightBox.style.height = `${rect.height}px`;
+  },
+
+  syncActiveHighlightPosition() {
+    if (this._highlightRafPending) return;
+    this._highlightRafPending = true;
+    requestAnimationFrame(() => {
+      this._highlightRafPending = false;
+      if (this.previewElement?.isConnected) {
+        this.showHighlight(this.previewElement, "preview");
+      } else if (this.isPickerActive && this.hoveredElement?.isConnected) {
+        this.showHighlight(this.hoveredElement, "hover");
+        this.positionHoverHud(this.getElementRect(this.hoveredElement));
+      } else if (this.isPinned && this.selectedElement?.isConnected) {
+        this.showHighlight(this.selectedElement, "pinned");
+      } else if (this.highlightBox) {
+        this.highlightBox.style.display = "none";
+      }
+    });
+  },
+
+  setPreviewElement(element) {
+    this.previewElement = element && element.isConnected ? element : null;
+    if (this.previewElement) {
+      this.showHighlight(this.previewElement, "preview");
+    } else if (this.isPinned && this.selectedElement?.isConnected) {
+      this.showHighlight(this.selectedElement, "pinned");
+    } else if (this.highlightBox && !this.isPickerActive) {
+      this.highlightBox.style.display = "none";
+    }
+  },
+
+  hideHighlight() {
+    if (this.highlightBox) {
+      this.highlightBox.style.display = "none";
+      this.highlightBox.classList.remove("is-pinned", "is-preview");
+    }
+    this.hideHoverHud();
+    if (this.infoBadge) {
+      this.infoBadge.style.display = "none";
+    }
+  },
+
+  hideHoverHud() {
+    if (this.hoverHud) {
+      this.hoverHud.style.display = "none";
+    }
+  },
+
+  showInfoBadge(element) {
+    if (!element) return;
+
+    if (this.isPickerActive && !this.isPinned) {
+      this.renderHoverHud(element);
+      this.positionHoverHud(this.getElementRect(element));
+      return;
+    }
+
+    this.hideHoverHud();
+    this.buildBadgeContent(element);
+  },
+
+  renderHoverHud(element) {
+    if (!this.hoverHud) return;
+    const block = this.findBlockForElement(element);
+    const data = block?.data || blockDataMap.get(element) || {};
+    const rect = this.getElementRect(element);
+
+    this.hoverHud.innerHTML = "";
+
+    const topRow = document.createElement("div");
+    topRow.className = "mageforge-hud-row";
+
+    const tagEl = document.createElement("span");
+    tagEl.className = "mageforge-hud-tag";
+    tagEl.textContent = formatElementTagSelector(element);
+    topRow.appendChild(tagEl);
+
+    const dimsEl = document.createElement("span");
+    dimsEl.className = "mageforge-hud-dims";
+    dimsEl.textContent = `${Math.round(rect.width)} × ${Math.round(rect.height)}`;
+    topRow.appendChild(dimsEl);
+
+    const isOverride =
+      data.override === "1" ||
+      Boolean(data.template?.startsWith("app/design/"));
+    if (isOverride) {
+      const p = document.createElement("span");
+      p.className = "mageforge-template-pill mageforge-template-pill--theme";
+      p.textContent = "Override";
+      topRow.appendChild(p);
+    }
+
+    if (data.cache?.cacheable === false) {
+      const p = document.createElement("span");
+      p.className = "mageforge-template-pill mageforge-template-pill--danger";
+      p.textContent = "No Cache";
+      topRow.appendChild(p);
+    }
+
+    if (data.performance?.renderTime) {
+      const ms = parseFloat(data.performance.renderTime);
+      const p = document.createElement("span");
+      p.className =
+        "mageforge-template-pill " +
+        (ms >= 200
+          ? "mageforge-template-pill--danger"
+          : ms >= 50
+            ? "mageforge-template-pill--theme"
+            : "mageforge-template-pill--vendor");
+      p.textContent = `${ms.toFixed(1)}ms`;
+      topRow.appendChild(p);
+    }
+
+    this.hoverHud.appendChild(topRow);
+
+    if (data.template) {
+      const tplEl = document.createElement("div");
+      tplEl.className = "mageforge-hud-template";
+      tplEl.textContent = formatShortTemplatePath(data.template);
+      this.hoverHud.appendChild(tplEl);
+    }
+
+    const metaRow = document.createElement("div");
+    metaRow.className = "mageforge-hud-meta";
+
+    const modEl = document.createElement("span");
+    modEl.textContent =
+      [data.module, data.alias ? `#${data.alias}` : ""]
+        .filter(Boolean)
+        .join(" · ") || "DOM Element";
+
+    const hintEl = document.createElement("span");
+    hintEl.className = "mageforge-hud-hint";
+    hintEl.textContent = "Click to inspect · ↑↓ step";
+
+    metaRow.appendChild(modEl);
+    metaRow.appendChild(hintEl);
+    this.hoverHud.appendChild(metaRow);
+  },
+
+  positionHoverHud(rect) {
+    if (!this.hoverHud) return;
+    this.hoverHud.style.display = "flex";
+
+    const hudRect = this.hoverHud.getBoundingClientRect();
+    const margin = 10;
+
+    let x = rect.left;
+    if (x + hudRect.width > window.innerWidth - margin) {
+      x = window.innerWidth - hudRect.width - margin;
+    }
+    if (x < margin) x = margin;
+
+    let y = rect.top - hudRect.height - 8;
+    if (y < margin) {
+      y = rect.bottom + 8;
+      if (y + hudRect.height > window.innerHeight - margin) {
+        y = Math.max(margin, window.innerHeight - hudRect.height - margin);
+      }
+    }
+
+    this.hoverHud.style.left = `${Math.round(x)}px`;
+    this.hoverHud.style.top = `${Math.round(y)}px`;
+  },
+
   buildBadgeContent(element) {
-    const data = blockDataMap.get(element) || {
+    this.renderInspectorView(element);
+  },
+
+  renderInspectorView(element = null) {
+    const host = this.getUnifiedHost();
+    const mount = host || this.infoBadge;
+    if (!mount) return;
+
+    if (host && this.infoBadge) {
+      this.infoBadge.style.display = "none";
+    } else if (!host && this.infoBadge) {
+      this.infoBadge.style.display = element ? "block" : "none";
+    }
+
+    mount._currentElement = element || null;
+    mount.dataset.currentElement =
+      element?.getAttribute?.("data-mageforge-id") ?? "";
+    mount.innerHTML = "";
+
+    mount.appendChild(this.buildInspectorControlsBar(element));
+
+    if (!element || !element.isConnected) {
+      mount.appendChild(this.buildInspectorEmptyState());
+      return;
+    }
+
+    mount.appendChild(this.buildBreadcrumbsBar(element));
+
+    const block = this.findBlockForElement(element);
+    if (block?.data) {
+      blockDataMap.set(element, block.data);
+    }
+    const rawData = blockDataMap.get(element) || {
       template: "",
       block: "",
       module: "",
@@ -153,201 +319,343 @@ export const uiMethods = {
       override: "0",
     };
 
-    // Convert override string to boolean and add aliases for compatibility
-    data.isOverride = data.override === "1";
-    data.blockClass = data.block;
-    data.parentBlock = data.parent;
-    data.blockAlias = data.alias;
-
-    // Clear badge
-    this.infoBadge.innerHTML = "";
-
-    // Add close button if pinned
-    if (this.isPinned) {
-      this.infoBadge.appendChild(this.createCloseButton());
-    }
-
-    // Create tab system
-    this.createTabSystem(data, element);
-
-    // Branding footer
-    this.infoBadge.appendChild(this.createBrandingFooter());
-  },
-
-  /**
-   * Create close button for pinned badge
-   */
-  createCloseButton() {
-    const closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.className = "mageforge-inspector-close";
-    closeBtn.innerHTML = "✕";
-    closeBtn.title = "Close (or click outside)";
-
-    closeBtn.onclick = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      this.unpinBadge();
+    const data = {
+      ...rawData,
+      isOverride: rawData.override === "1",
+      blockClass: rawData.block,
+      parentBlock: rawData.parent,
+      blockAlias: rawData.alias,
     };
 
-    return closeBtn;
+    this.createTabSystem(data, element, mount);
   },
 
-  /**
-   * Position badge relative to element
-   */
-  positionBadge(rect) {
-    this.infoBadge.style.display = "block";
+  buildInspectorControlsBar(element) {
+    const bar = document.createElement("div");
+    bar.className = "mageforge-inspector-controls-bar";
 
-    const badgeRect = this.infoBadge.getBoundingClientRect();
+    const leftGroup = document.createElement("div");
+    leftGroup.className = "mageforge-inspector-controls-group";
 
-    // Calculate initial position
-    let x = rect.left + window.scrollX;
-    let y = rect.bottom + window.scrollY;
+    const pickBtn = document.createElement("button");
+    pickBtn.type = "button";
+    pickBtn.className =
+      "mageforge-inspector-action-btn" +
+      (this.isPickerActive ? " is-active" : "");
+    pickBtn.innerHTML = `${ICON_PICKER} ${this.isPickerActive ? "Picking…" : "Pick Element"}`;
+    pickBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.toggleInspector();
+    };
+    leftGroup.appendChild(pickBtn);
 
-    // Validate coordinates
-    if (!isFinite(x) || !isFinite(y) || x < 0 || y < 0) {
-      x = 10;
-      y = 10;
+    const parentBtn = document.createElement("button");
+    parentBtn.type = "button";
+    parentBtn.className = "mageforge-inspector-action-btn";
+    parentBtn.innerHTML = `${ICON_ARROW_UP} Parent`;
+    parentBtn.title = "Inspect parent element / Magento block (↑)";
+    parentBtn.disabled = !this.canStepParent(element);
+    parentBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.stepParentElement();
+    };
+    leftGroup.appendChild(parentBtn);
+
+    const childBtn = document.createElement("button");
+    childBtn.type = "button";
+    childBtn.className = "mageforge-inspector-action-btn";
+    childBtn.innerHTML = `${ICON_ARROW_DOWN} Child`;
+    childBtn.title = "Inspect child element (↓)";
+    childBtn.disabled = !this.canStepChild(element);
+    childBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.stepChildElement();
+    };
+    leftGroup.appendChild(childBtn);
+
+    const rightGroup = document.createElement("div");
+    rightGroup.className = "mageforge-inspector-controls-group";
+
+    if (element) {
+      const locateBtn = document.createElement("button");
+      locateBtn.type = "button";
+      locateBtn.className = "mageforge-inspector-action-btn";
+      locateBtn.innerHTML = `${ICON_LOCATE} Locate`;
+      locateBtn.title = "Scroll selected element into view";
+      locateBtn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        element.scrollIntoView({ behavior: "smooth", block: "center" });
+        element.classList.add("mageforge-finding-flash");
+        setTimeout(
+          () => element.classList.remove("mageforge-finding-flash"),
+          1200,
+        );
+      };
+      rightGroup.appendChild(locateBtn);
+
+      const clearBtn = document.createElement("button");
+      clearBtn.type = "button";
+      clearBtn.className = "mageforge-inspector-action-btn";
+      clearBtn.textContent = "Clear";
+      clearBtn.title = "Clear selected element";
+      clearBtn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.unpinBadge(false);
+      };
+      rightGroup.appendChild(clearBtn);
     }
 
-    // Constrain horizontally
-    x = this.constrainHorizontally(x, badgeRect.width);
+    bar.appendChild(leftGroup);
+    bar.appendChild(rightGroup);
+    return bar;
+  },
 
-    // Check vertical space and adjust if needed
-    const showAbove = this.shouldShowAbove(y, badgeRect.height);
-    if (showAbove) {
-      y = rect.top + window.scrollY - badgeRect.height;
-      if (y < window.scrollY + 10) {
-        y = window.scrollY + 10;
+  buildBreadcrumbsBar(element) {
+    const bar = document.createElement("div");
+    bar.className = "mageforge-breadcrumbs";
+    bar.setAttribute("aria-label", "Block hierarchy breadcrumbs");
+
+    const chain = [];
+    let cursor = element;
+    const seenBlockEls = new Set();
+
+    while (
+      cursor &&
+      cursor !== document.body &&
+      cursor !== document.documentElement
+    ) {
+      if (cursor === element || cursor.hasAttribute("data-mageforge-id")) {
+        if (!seenBlockEls.has(cursor)) {
+          seenBlockEls.add(cursor);
+          const parsed = cursor.hasAttribute("data-mageforge-id")
+            ? this._parseBlockElement(cursor)
+            : null;
+          let label = formatElementTagSelector(cursor);
+          if (parsed?.data) {
+            if (parsed.data.alias) {
+              label = parsed.data.alias;
+            } else if (parsed.data.template) {
+              label = formatShortTemplatePath(parsed.data.template)
+                .split("/")
+                .pop();
+            } else if (parsed.data.module) {
+              label = parsed.data.module;
+            }
+          }
+          chain.unshift({
+            el: cursor,
+            label,
+            parentAlias: parsed?.data?.parent || "",
+          });
+        }
+      }
+      cursor = cursor.parentElement;
+    }
+
+    // Walk Magento layout parent aliases when DOM hierarchy did not wrap them
+    if (chain.length > 0 && chain[0].parentAlias) {
+      const aliasMap = new Map();
+      document.querySelectorAll("[data-mageforge-id]").forEach((node) => {
+        const p = this._parseBlockElement(node);
+        if (p?.data?.alias && !aliasMap.has(p.data.alias)) {
+          aliasMap.set(p.data.alias, { el: node, data: p.data });
+        }
+      });
+
+      let nextParentAlias = chain[0].parentAlias;
+      let guard = 0;
+      while (nextParentAlias && guard < 8) {
+        guard++;
+        const match = aliasMap.get(nextParentAlias);
+        if (!match || seenBlockEls.has(match.el)) break;
+        seenBlockEls.add(match.el);
+        chain.unshift({
+          el: match.el,
+          label: match.data.alias || nextParentAlias,
+          parentAlias: match.data.parent || "",
+        });
+        nextParentAlias = match.data.parent || "";
       }
     }
 
-    // Update badge styling based on position
-    this.updateBadgePlacement(showAbove);
-
-    // Apply position
-    this.infoBadge.style.left = `${x}px`;
-    this.infoBadge.style.top = `${y}px`;
-  },
-
-  /**
-   * Constrain x position horizontally within viewport
-   */
-  constrainHorizontally(x, badgeWidth) {
-    const maxX = window.innerWidth + window.scrollX - badgeWidth - 10;
-    const minX = window.scrollX + 10;
-
-    if (x > maxX) return maxX;
-    if (x < minX) return minX;
-    return x;
-  },
-
-  /**
-   * Check if badge should be shown above element
-   */
-  shouldShowAbove(y, badgeHeight) {
-    return y + badgeHeight > window.innerHeight + window.scrollY;
-  },
-
-  /**
-   * Update badge styling based on placement (above/below)
-   */
-  updateBadgePlacement(showAbove) {
-    const arrow = this.infoBadge.querySelector(".mageforge-inspector-arrow");
-
-    if (showAbove) {
-      // Badge above element
-      this.infoBadge.style.borderRadius = "12px 12px 0 0";
-      if (arrow) {
-        arrow.style.top = "auto";
-        arrow.style.bottom = "-8px";
-        arrow.style.borderBottom = "none";
-        arrow.style.borderTop = "8px solid rgba(15, 23, 42, 0.98)";
+    chain.forEach((item, idx) => {
+      if (idx > 0) {
+        const sep = document.createElement("span");
+        sep.className = "mageforge-breadcrumb-sep";
+        sep.textContent = "›";
+        bar.appendChild(sep);
       }
-    } else {
-      // Badge below element
-      this.infoBadge.style.borderRadius = "0 0 12px 12px";
-      if (arrow) {
-        arrow.style.top = "-8px";
-        arrow.style.bottom = "auto";
-        arrow.style.borderTop = "none";
-        arrow.style.borderBottom = "8px solid rgba(15, 23, 42, 0.98)";
-      }
-    }
+
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className =
+        "mageforge-breadcrumb-chip" +
+        (item.el === element ? " is-current" : "");
+      chip.textContent = item.label;
+      chip.title = formatElementTagSelector(item.el);
+
+      chip.addEventListener("mouseenter", () => {
+        this.setPreviewElement(item.el);
+      });
+      chip.addEventListener("mouseleave", () => {
+        this.setPreviewElement(null);
+      });
+      chip.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.setPreviewElement(null);
+        if (item.el !== element) {
+          this.selectElementForInspection(item.el, {
+            scrollIntoView: false,
+            openPanel: false,
+          });
+        }
+      };
+
+      bar.appendChild(chip);
+    });
+
+    requestAnimationFrame(() => {
+      bar.scrollLeft = bar.scrollWidth;
+    });
+
+    return bar;
   },
 
-  /**
-   * Create info section with clickable text to copy
-   */
-  createInfoSection(title, text, titleColor) {
+  buildInspectorEmptyState() {
+    const empty = document.createElement("div");
+    empty.className = "mageforge-no-data";
+    empty.innerHTML = `
+      <div class="mageforge-no-data-icon">${ICON_PICKER}</div>
+      <div class="mageforge-no-data-title">No Element Selected</div>
+      <div class="mageforge-no-data-desc">
+        Start the interactive element picker to hover any element on the storefront, or browse all rendered Magento blocks.
+      </div>
+    `;
+
+    const actions = document.createElement("div");
+    actions.className = "mageforge-no-data-actions";
+
+    const pickBtn = document.createElement("button");
+    pickBtn.type = "button";
+    pickBtn.className = "mageforge-group-run-btn";
+    pickBtn.innerHTML = `${ICON_PICKER} Start Element Picker`;
+    pickBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.toggleInspector();
+    };
+
+    const blocksBtn = document.createElement("button");
+    blocksBtn.type = "button";
+    blocksBtn.className = "mageforge-btn-secondary";
+    blocksBtn.innerHTML = `${ICON_LAYERS} Browse Page Blocks`;
+    blocksBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      window.dispatchEvent(
+        new CustomEvent("mageforge:inspector:open-panel", {
+          detail: { tab: "blocks" },
+        }),
+      );
+    };
+
+    actions.appendChild(pickBtn);
+    actions.appendChild(blocksBtn);
+    empty.appendChild(actions);
+
+    return empty;
+  },
+
+  createInfoSection(title, text, colorTokenOrHex = "gray") {
     const container = document.createElement("div");
     container.className = "mageforge-info-section";
 
-    const titleDiv = document.createElement("div");
-    // Map common hex colors to classes, fallback to class
     const colorMap = {
+      blue: "mageforge-text-blue",
+      purple: "mageforge-text-purple",
+      green: "mageforge-text-green",
+      orange: "mageforge-text-orange",
+      cyan: "mageforge-text-cyan",
+      amber: "mageforge-text-amber",
+      yellow: "mageforge-text-amber",
+      red: "mageforge-text-red",
+      gray: "mageforge-text-gray",
       "#60a5fa": "mageforge-text-blue",
       "#a78bfa": "mageforge-text-purple",
       "#34d399": "mageforge-text-green",
       "#fb923c": "mageforge-text-orange",
       "#22d3ee": "mageforge-text-cyan",
-      "#fbbf24": "mageforge-text-yellow",
+      "#fbbf24": "mageforge-text-amber",
       "#ef4444": "mageforge-text-red",
       "#f59e0b": "mageforge-text-amber",
+      "#f472b6": "mageforge-text-purple",
       "#94a3b8": "mageforge-text-gray",
     };
-    const colorClass = colorMap[titleColor] || "mageforge-text-gray";
+    const colorClass = colorMap[colorTokenOrHex] || "mageforge-text-gray";
 
+    const titleDiv = document.createElement("div");
     titleDiv.className = `mageforge-info-title ${colorClass}`;
     titleDiv.textContent = title;
 
-    // Handle custom color if not in map (e.g. from dynamic score)
-    if (!colorMap[titleColor] && titleColor && titleColor.startsWith("#")) {
-      titleDiv.style.color = titleColor;
-    }
+    const valueBtn = document.createElement("div");
+    valueBtn.className = "mageforge-info-value";
+    valueBtn.setAttribute("role", "button");
+    valueBtn.setAttribute("tabindex", "0");
+    valueBtn.title = "Click to copy";
 
-    const textSpan = document.createElement("span");
-    textSpan.className = "mageforge-info-value";
-    textSpan.textContent = text;
-    textSpan.title = "Click to copy";
+    const valueText = document.createElement("span");
+    valueText.className = "mageforge-info-value-text";
+    valueText.textContent = text;
 
-    const originalText = text;
+    const copyHint = document.createElement("span");
+    copyHint.className = "mageforge-info-copy-hint";
+    copyHint.textContent = "Copy";
 
-    // Click to copy
-    textSpan.onclick = (e) => {
+    valueBtn.appendChild(valueText);
+    valueBtn.appendChild(copyHint);
+
+    const originalText = String(text ?? "");
+    const performCopy = (e) => {
       e.preventDefault();
       e.stopPropagation();
 
-      if (navigator.clipboard && navigator.clipboard.writeText) {
+      const markCopied = (ok) => {
+        copyHint.textContent = ok ? "Copied" : "Failed";
+        valueBtn.classList.add(ok ? "copied" : "copy-failed");
+        setTimeout(() => {
+          copyHint.textContent = "Copy";
+          valueBtn.classList.remove("copied", "copy-failed");
+        }, 1400);
+      };
+
+      if (navigator.clipboard?.writeText) {
         navigator.clipboard
           .writeText(originalText)
-          .then(() => {
-            textSpan.textContent = "copied!";
-            textSpan.classList.add("copied");
-            setTimeout(() => {
-              textSpan.textContent = originalText;
-              textSpan.classList.remove("copied");
-            }, 1500);
-          })
-          .catch(() => {
-            this.legacyCopy(originalText, textSpan);
-          });
+          .then(() => markCopied(true))
+          .catch(() => this.legacyCopy(originalText, valueBtn, copyHint));
       } else {
-        this.legacyCopy(originalText, textSpan);
+        this.legacyCopy(originalText, valueBtn, copyHint);
       }
     };
 
+    valueBtn.onclick = performCopy;
+    valueBtn.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === " ") performCopy(e);
+    };
+
     container.appendChild(titleDiv);
-    container.appendChild(textSpan);
+    container.appendChild(valueBtn);
 
     return container;
   },
 
-  /**
-   * Legacy copy method
-   */
-  legacyCopy(text, element) {
+  legacyCopy(text, valueContainer, hintEl = null) {
     const textarea = document.createElement("textarea");
     textarea.value = text;
     textarea.style.position = "fixed";
@@ -355,59 +663,16 @@ export const uiMethods = {
     document.body.appendChild(textarea);
     textarea.select();
 
-    const originalText = text;
-
     try {
-      const success = document.execCommand("copy");
-      if (success) {
-        element.textContent = "copied!";
-        element.classList.add("copied");
-        setTimeout(() => {
-          element.textContent = originalText;
-          element.classList.remove("copied");
-        }, 1500);
-      } else {
-        throw new Error("Copy failed");
-      }
-    } catch (err) {
-      element.textContent = "failed";
-      element.classList.add("copy-failed");
+      const ok = document.execCommand("copy");
+      if (hintEl) hintEl.textContent = ok ? "Copied" : "Failed";
+      valueContainer.classList.add(ok ? "copied" : "copy-failed");
       setTimeout(() => {
-        element.textContent = originalText;
-        element.classList.remove("copy-failed");
-      }, 1500);
+        if (hintEl) hintEl.textContent = "Copy";
+        valueContainer.classList.remove("copied", "copy-failed");
+      }, 1400);
+    } finally {
+      document.body.removeChild(textarea);
     }
-
-    document.body.removeChild(textarea);
-  },
-
-  /**
-   * Create branding footer
-   */
-  createBrandingFooter() {
-    const brandingDiv = document.createElement("div");
-    brandingDiv.className = "mageforge-branding-footer";
-
-    const madeWithDiv = document.createElement("div");
-    madeWithDiv.innerHTML =
-      'Made with <span style="color: #ff6b6b; font-size: 12px;">🧡</span> by <span style="color: #60a5fa; font-weight: 600;">MageForge</span>';
-    brandingDiv.appendChild(madeWithDiv);
-
-    const featureLinkDiv = document.createElement("div");
-    featureLinkDiv.className = "mageforge-feature-link-container";
-
-    const featureLink = document.createElement("a");
-    featureLink.href =
-      "https://github.com/OpenForgeProject/mageforge/issues/new?template=feature_request.md";
-    featureLink.target = "_blank";
-    featureLink.rel = "noopener noreferrer";
-    featureLink.innerHTML =
-      'You miss a <span style="text-decoration: underline;">Feature?</span>';
-    featureLink.className = "mageforge-feature-link";
-
-    featureLinkDiv.appendChild(featureLink);
-    brandingDiv.appendChild(featureLinkDiv);
-
-    return brandingDiv;
   },
 };

@@ -1,17 +1,12 @@
 /**
- * MageForge Toolbar - Vertical Tab Navigation
+ * MageForge DevTools - Navigation Rail, Dashboard, Block Explorer & Settings
  *
- * Two-column layout: left nav sidebar + right content panels.
- * The nav sidebar has Home at top, audit groups in the middle, Settings at bottom.
- * Active tab gets a filled pill background in the group's accent colour.
+ * Left vertical sidebar rail + right content panels (Overview, Inspector host,
+ * Block Explorer, Audit Categories, and Unified Settings).
  *
  * @package OpenForgeProject\MageForge
  * @license GPL-3.0
  */
-
-/* ============================================================================
-   Tab Container  (flex row: nav | content)
-   ========================================================================== */
 
 .mageforge-toolbar-tabs {
   display: flex;
@@ -22,116 +17,158 @@
 }
 
 /* ============================================================================
-   Tab Nav  (left column)
+   Left Navigation Rail (Normal top-to-bottom order)
    ========================================================================== */
 
 .mageforge-toolbar-tab-nav {
   display: flex;
-  flex-direction: column-reverse;
-  width: 200px;
+  flex-direction: column;
+  width: 168px;
   flex-shrink: 0;
-  background: var(--mageforge-bg-dark);
+  background: var(--mageforge-surface-sidebar);
   border-right: 1px solid var(--mageforge-border-color);
-  padding: 6px 4px;
+  padding: 8px 6px;
   gap: 2px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--mageforge-scrollbar-thumb-bg)
+    var(--mageforge-scrollbar-bg);
 }
 
-/* ============================================================================
-   Tab Button
-   ========================================================================== */
+.mageforge-nav-section-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mageforge-text-subtle);
+  padding: 8px 8px 4px;
+  user-select: none;
+}
 
+.mageforge-nav-section-label:first-child {
+  padding-top: 2px;
+}
+
+.mageforge-nav-spacer {
+  flex: 1 1 auto;
+  min-height: 8px;
+}
+
+.mageforge-nav-divider {
+  height: 1px;
+  background: var(--mageforge-border-color);
+  margin: 4px 6px;
+  flex-shrink: 0;
+}
+
+/* Tab Button */
 .mageforge-toolbar-tab-btn {
   display: flex;
   flex-direction: row;
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 8px;
-  background: none;
+  min-height: 32px;
+  padding: 6px 8px;
+  background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--mageforge-radius-sm);
   cursor: pointer;
-  color: var(--mageforge-color-slate-400);
+  color: var(--mageforge-text-muted);
   font-family: var(--mageforge-font-family);
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: 12px;
+  font-weight: 500;
   text-align: left;
-  line-height: 1.3;
+  line-height: 1.25;
   transition:
-    color 0.15s ease,
-    background 0.15s ease;
+    color 0.14s ease,
+    background 0.14s ease;
   position: relative;
 }
 
 .mageforge-toolbar-tab-btn:hover {
-  color: var(--mageforge-color-white);
+  color: var(--mageforge-text-primary);
   background: var(--mageforge-surface-glass-hover);
 }
 
 .mageforge-toolbar-tab-btn:focus-visible {
-  outline: 2px solid var(--mageforge-color-blue);
-  outline-offset: 2px;
+  outline: 2px solid var(--mageforge-focus-ring);
+  outline-offset: -2px;
 }
 
-/* Active state – per-group colour accent */
+.mageforge-toolbar-tab-btn.mageforge-tab-active {
+  color: var(--mageforge-text-primary);
+  background: var(--mageforge-surface-glass-hover);
+  font-weight: 600;
+}
 
-.mageforge-toolbar-tab-btn[data-tab="home"].mageforge-tab-active {
-  color: var(--mageforge-color-white);
-  background: rgba(var(--mageforge-color-white-rgb), 0.08);
+.mageforge-toolbar-tab-btn[data-tab="inspector"].mageforge-tab-active {
+  color: var(--mageforge-color-cyan);
+  background: var(--mageforge-color-cyan-alpha-12);
+}
+
+.mageforge-toolbar-tab-btn[data-tab="blocks"].mageforge-tab-active {
+  color: var(--mageforge-color-blue-light);
+  background: var(--mageforge-color-blue-alpha-12);
 }
 
 .mageforge-toolbar-tab-btn[data-tab="wcag"].mageforge-tab-active {
   color: var(--mageforge-group-color-wcag);
-  background: rgba(var(--mageforge-color-purple-rgb), 0.1);
+  background: var(--mageforge-color-purple-alpha-12);
 }
 
 .mageforge-toolbar-tab-btn[data-tab="html-quality"].mageforge-tab-active {
   color: var(--mageforge-group-color-html-quality);
-  background: rgba(var(--mageforge-color-blue-rgb), 0.1);
+  background: var(--mageforge-color-blue-alpha-12);
 }
 
 .mageforge-toolbar-tab-btn[data-tab="performance"].mageforge-tab-active {
   color: var(--mageforge-group-color-performance);
-  background: rgba(var(--mageforge-color-orange-rgb), 0.1);
+  background: var(--mageforge-color-orange-alpha-12);
 }
 
 .mageforge-toolbar-tab-btn[data-tab="seo"].mageforge-tab-active {
   color: var(--mageforge-group-color-seo);
-  background: rgba(var(--mageforge-color-teal-rgb), 0.1);
+  background: var(--mageforge-color-teal-alpha-12);
 }
 
 .mageforge-toolbar-tab-btn[data-tab="structured-data"].mageforge-tab-active {
   color: var(--mageforge-group-color-structured-data);
-  background: rgba(var(--mageforge-color-fuchsia-rgb), 0.1);
+  background: var(--mageforge-color-fuchsia-alpha-15);
 }
-
-/* Left-edge indicator bar on active tab */
 
 .mageforge-toolbar-tab-btn.mageforge-tab-active::before {
   content: "";
   position: absolute;
   left: 0;
-  top: 20%;
-  height: 60%;
-  width: 2px;
+  top: 22%;
+  height: 56%;
+  width: 2.5px;
   border-radius: 2px;
   background: currentColor;
 }
 
-/* ============================================================================
-   Tab Icon & Label
-   ========================================================================== */
-
 .mageforge-tab-icon {
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  line-height: 0;
+  width: 16px;
+  height: 16px;
 }
 
-/* Per-group icon colour (always visible, not just when active) */
+.mageforge-tab-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.mageforge-toolbar-tab-btn[data-tab="inspector"] .mageforge-tab-icon {
+  color: var(--mageforge-color-cyan);
+}
+
+.mageforge-toolbar-tab-btn[data-tab="blocks"] .mageforge-tab-icon {
+  color: var(--mageforge-color-blue-light);
+}
 
 .mageforge-toolbar-tab-btn[data-tab="wcag"] .mageforge-tab-icon {
   color: var(--mageforge-group-color-wcag);
@@ -155,45 +192,56 @@
 
 .mageforge-tab-label {
   display: block;
-  white-space: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
 }
 
-/* ── Tab badges (error/warning counts) ─────────────────────────────── */
-
+/* Tab Badges */
 .mageforge-tab-badges {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   margin-left: auto;
+  flex-shrink: 0;
 }
 
 .mageforge-tab-badge {
   display: none;
   align-items: center;
-  gap: 2px;
-  margin-top: -2px;
-  font-size: 10px;
+  justify-content: center;
+  font-family: var(--mageforge-font-mono);
+  font-size: 9.5px;
   font-weight: 700;
   line-height: 1;
-  padding: 2px 6px;
-  border-radius: 10px;
+  padding: 2px 5px;
+  border-radius: var(--mageforge-radius-pill);
   white-space: nowrap;
 }
 
+.mageforge-tab-badge--neutral {
+  display: inline-flex;
+  background: var(--mageforge-surface-glass);
+  color: var(--mageforge-text-muted);
+  border: 1px solid var(--mageforge-border-color);
+}
+
 .mageforge-tab-badge--errors {
-  background: rgba(var(--mageforge-color-red-rgb), 0.15);
+  background: var(--mageforge-color-red-alpha-15);
   color: var(--mageforge-color-red);
-  border: 1px solid rgba(var(--mageforge-color-red-rgb), 0.3);
+  border: 1px solid var(--mageforge-color-red-alpha-30);
 }
 
 .mageforge-tab-badge--warnings {
-  background: rgba(var(--mageforge-color-amber-rgb), 0.15);
+  background: var(--mageforge-color-amber-alpha-15);
   color: var(--mageforge-color-amber);
-  border: 1px solid rgba(var(--mageforge-color-amber-rgb), 0.3);
+  border: 1px solid var(--mageforge-color-amber-alpha-30);
 }
 
 /* ============================================================================
-   Tab Content  (right column)
+   Right Content Area & Panel Headers
    ========================================================================== */
 
 .mageforge-toolbar-tab-content {
@@ -203,354 +251,8 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  padding: 4px 0;
+  background: var(--mageforge-surface-panel);
 }
-
-/* ── Panel header: title + score ring ── */
-
-.mageforge-tab-panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 12px 8px;
-  border-bottom: 1px solid var(--mageforge-border-color);
-  flex-shrink: 0;
-}
-
-.mageforge-tab-panel-title {
-  font-family: var(--mageforge-font-family);
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--mageforge-color-white);
-  margin: 0;
-}
-
-/* ── Panel body: the scrollable audit list ── */
-
-.mageforge-tab-panel-body {
-  flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
-  max-height: 600px;
-  padding: 8px;
-  gap: 8px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--mageforge-scrollbar-thumb-bg)
-    var(--mageforge-scrollbar-bg);
-}
-
-.mageforge-tab-panel-body::-webkit-scrollbar {
-  width: var(--mageforge-scrollbar-width);
-}
-
-.mageforge-tab-panel-body::-webkit-scrollbar-track {
-  background: var(--mageforge-scrollbar-bg);
-}
-
-.mageforge-tab-panel-body::-webkit-scrollbar-thumb {
-  background: var(--mageforge-scrollbar-thumb-bg);
-  border-radius: 100vw;
-  transition: background 0.2s ease;
-}
-
-.mageforge-tab-panel-body::-webkit-scrollbar-thumb:hover {
-  background: var(--mageforge-scrollbar-thumb-hover-bg);
-}
-
-/* ── Home panel ── */
-
-.mageforge-home-panel {
-  flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
-  min-height: 0;
-  padding: 8px 0 4px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--mageforge-scrollbar-thumb-bg)
-    var(--mageforge-scrollbar-bg);
-}
-
-.mageforge-home-panel::-webkit-scrollbar {
-  width: var(--mageforge-scrollbar-width);
-}
-
-.mageforge-home-panel::-webkit-scrollbar-track {
-  background: var(--mageforge-scrollbar-bg);
-}
-
-.mageforge-home-panel::-webkit-scrollbar-thumb {
-  background: var(--mageforge-scrollbar-thumb-bg);
-  border-radius: 100vw;
-  transition: background 0.2s ease;
-}
-
-.mageforge-home-panel::-webkit-scrollbar-thumb:hover {
-  background: var(--mageforge-scrollbar-thumb-hover-bg);
-}
-
-.mageforge-home-hint {
-  font-family: var(--mageforge-font-family);
-  font-size: 11px;
-  color: var(--mageforge-color-slate-400);
-  text-align: center;
-  padding: 6px 16px 0;
-  margin: 0;
-  line-height: 1.5;
-}
-
-.mageforge-home-hint strong {
-  color: var(--mageforge-color-white);
-}
-
-/* ── Page context bar ── */
-
-.mageforge-page-context {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px 8px;
-  border-bottom: 1px solid var(--mageforge-border-color);
-  overflow: hidden;
-}
-
-.mageforge-page-context-type {
-  font-family: var(--mageforge-font-family);
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--mageforge-color-orange);
-  background: rgba(var(--mageforge-color-orange-rgb), 0.12);
-  padding: 2px 5px;
-  border-radius: 3px;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
-.mageforge-page-context-title {
-  font-family: var(--mageforge-font-family);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--mageforge-color-white);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex: 1;
-  min-width: 0;
-}
-
-.mageforge-page-context-url {
-  font-family: var(--mageforge-font-family);
-  font-size: 10px;
-  color: var(--mageforge-color-slate-400);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex-shrink: 0;
-  max-width: 38%;
-  direction: rtl;
-  text-align: left;
-}
-
-/* ── Reusable section heading ── */
-
-.mageforge-section-heading {
-  font-family: var(--mageforge-font-family);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--mageforge-color-slate-400);
-  margin: 0 0 6px;
-}
-
-/* ── Quick stats grid ── */
-
-.mageforge-quick-stats {
-  padding: 10px 12px 4px;
-  border-bottom: 1px solid var(--mageforge-border-color);
-}
-
-.mageforge-quick-stats-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-}
-
-.mageforge-quick-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1px;
-  padding: 7px 4px 6px;
-  border-radius: 6px;
-  background: rgba(var(--mageforge-color-white-rgb), 0.04);
-}
-
-.mageforge-quick-stat-value {
-  font-family: var(--mageforge-font-family);
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--mageforge-color-white);
-  line-height: 1.1;
-}
-
-.mageforge-quick-stat-value--warn {
-  color: var(--mageforge-color-amber);
-}
-
-.mageforge-quick-stat-label {
-  font-family: var(--mageforge-font-family);
-  font-size: 9px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--mageforge-color-slate-400);
-}
-
-.mageforge-quick-stat-sub {
-  font-family: var(--mageforge-font-family);
-  font-size: 9px;
-  color: var(--mageforge-color-slate-400);
-  text-align: center;
-  margin-top: 1px;
-}
-
-.mageforge-quick-stat-sub--warn {
-  color: var(--mageforge-color-amber);
-}
-
-/* ── Dashboard category score breakdown ── */
-
-.mageforge-dashboard-categories {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 8px 12px 4px;
-}
-
-.mageforge-dashboard-category {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 10px;
-  border-radius: 6px;
-  background: rgba(var(--mageforge-color-white-rgb), 0.04);
-  border-left: 3px solid var(--category-color, var(--mageforge-color-slate-400));
-}
-
-.mageforge-dashboard-category-label {
-  font-family: var(--mageforge-font-family);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--mageforge-color-slate-400);
-  letter-spacing: 0.03em;
-}
-
-.mageforge-dashboard-category-score {
-  font-family: var(--mageforge-font-family);
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--mageforge-color-slate-400);
-  transition: color 0.3s ease;
-}
-
-.mageforge-dashboard-category-score--active {
-  color: var(--category-color, var(--mageforge-color-white));
-}
-
-/* ── Dashboard issues list ── */
-
-.mageforge-dashboard-issues {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 4px 12px 0;
-}
-
-.mageforge-dashboard-issues-heading {
-  font-family: var(--mageforge-font-family);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--mageforge-color-slate-400);
-  margin: 4px 0;
-}
-
-.mageforge-dashboard-issue {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
-  border-radius: 5px;
-  background: rgba(var(--mageforge-color-white-rgb), 0.03);
-}
-
-.mageforge-dashboard-issue--error {
-  border-left: 2px solid var(--mageforge-color-red);
-}
-
-.mageforge-dashboard-issue--warning {
-  border-left: 2px solid var(--mageforge-color-amber);
-}
-
-.mageforge-dashboard-issue-count {
-  font-family: var(--mageforge-font-family);
-  font-size: 11px;
-  font-weight: 700;
-  min-width: 20px;
-  text-align: right;
-  flex-shrink: 0;
-}
-
-.mageforge-dashboard-issue--error .mageforge-dashboard-issue-count {
-  color: var(--mageforge-color-red);
-}
-
-.mageforge-dashboard-issue--warning .mageforge-dashboard-issue-count {
-  color: var(--mageforge-color-amber);
-}
-
-.mageforge-dashboard-issue-label {
-  font-family: var(--mageforge-font-family);
-  font-size: 11px;
-  color: var(--mageforge-color-slate-400);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex: 1;
-  min-width: 0;
-}
-
-.mageforge-dashboard-issue-group {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--issue-group-color, var(--mageforge-color-slate-400));
-  background: transparent;
-  border: none;
-  padding: 0 2px;
-  cursor: pointer;
-  flex-shrink: 0;
-  opacity: 0.6;
-  transition: opacity 0.15s ease;
-}
-
-.mageforge-dashboard-issue-group svg {
-  width: 13px;
-  height: 13px;
-}
-
-.mageforge-dashboard-issue-group:hover,
-.mageforge-dashboard-issue-group:focus-visible {
-  opacity: 1;
-  outline: none;
-}
-
-/* ============================================================================
-   Tab Panel
-   ========================================================================== */
 
 .mageforge-toolbar-tab-panel {
   display: none;
@@ -564,10 +266,477 @@
   overflow: hidden;
 }
 
+.mageforge-tab-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--mageforge-border-color);
+  flex-shrink: 0;
+  background: var(--mageforge-surface-panel);
+}
+
+.mageforge-tab-panel-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mageforge-tab-panel-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--mageforge-text-primary);
+  line-height: 1.25;
+}
+
+.mageforge-tab-panel-subtitle {
+  font-size: 11px;
+  color: var(--mageforge-text-muted);
+}
+
+.mageforge-panel-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.mageforge-tab-panel-body,
+.mageforge-home-panel {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-height: 0;
+  padding: 12px 14px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--mageforge-scrollbar-thumb-bg)
+    var(--mageforge-scrollbar-bg);
+}
+
+.mageforge-tab-panel-body::-webkit-scrollbar,
+.mageforge-home-panel::-webkit-scrollbar {
+  width: var(--mageforge-scrollbar-width);
+}
+
+.mageforge-tab-panel-body::-webkit-scrollbar-track,
+.mageforge-home-panel::-webkit-scrollbar-track {
+  background: var(--mageforge-scrollbar-bg);
+}
+
+.mageforge-tab-panel-body::-webkit-scrollbar-thumb,
+.mageforge-home-panel::-webkit-scrollbar-thumb {
+  background: var(--mageforge-scrollbar-thumb-bg);
+  border-radius: var(--mageforge-radius-pill);
+}
+
 /* ============================================================================
-   Audit icon colours (per group)
+   Overview / Dashboard Panel
    ========================================================================== */
 
+.mageforge-overview-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border-radius: var(--mageforge-radius-lg);
+  background: var(--mageforge-surface-card);
+  border: 1px solid var(--mageforge-border-color);
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.mageforge-overview-hero-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 200px;
+}
+
+.mageforge-overview-hero-desc {
+  font-size: 11.5px;
+  color: var(--mageforge-text-muted);
+  line-height: 1.45;
+}
+
+.mageforge-overview-hero-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mageforge-page-context {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--mageforge-radius-md);
+  background: var(--mageforge-surface-card);
+  border: 1px solid var(--mageforge-border-color);
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+
+.mageforge-page-context-type {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--mageforge-color-brand-light);
+  background: var(--mageforge-color-brand-alpha-12);
+  border: 1px solid var(--mageforge-color-brand-alpha-25);
+  padding: 2px 6px;
+  border-radius: var(--mageforge-radius-xs);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.mageforge-page-context-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mageforge-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+}
+
+.mageforge-page-context-url {
+  font-family: var(--mageforge-font-mono);
+  font-size: 11px;
+  color: var(--mageforge-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+  max-width: 42%;
+}
+
+.mageforge-section-heading {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--mageforge-text-muted);
+  margin: 0 0 8px;
+}
+
+.mageforge-quick-stats {
+  margin-bottom: 14px;
+}
+
+.mageforge-quick-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.mageforge-quick-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 10px 8px;
+  border-radius: var(--mageforge-radius-md);
+  background: var(--mageforge-surface-card);
+  border: 1px solid var(--mageforge-border-color);
+}
+
+.mageforge-quick-stat-value {
+  font-family: var(--mageforge-font-mono);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--mageforge-text-primary);
+  line-height: 1.1;
+}
+
+.mageforge-quick-stat-value--warn {
+  color: var(--mageforge-color-amber);
+}
+
+.mageforge-quick-stat-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--mageforge-text-secondary);
+}
+
+.mageforge-quick-stat-sub {
+  font-size: 10px;
+  color: var(--mageforge-text-muted);
+}
+
+.mageforge-quick-stat-sub--warn {
+  color: var(--mageforge-color-amber);
+}
+
+/* Clickable Category Cards */
+.mageforge-dashboard-categories {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.mageforge-dashboard-category {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: var(--mageforge-radius-md);
+  background: var(--mageforge-surface-card);
+  border: 1px solid var(--mageforge-border-color);
+  border-left: 3px solid var(--category-color, var(--mageforge-color-slate-400));
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease;
+}
+
+.mageforge-dashboard-category:hover {
+  background: var(--mageforge-surface-card-hover);
+  border-color: var(--mageforge-border-glass);
+  border-left-color: var(--category-color, var(--mageforge-color-slate-400));
+}
+
+.mageforge-dashboard-category-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mageforge-text-primary);
+}
+
+.mageforge-dashboard-category-score {
+  font-family: var(--mageforge-font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--mageforge-text-muted);
+}
+
+.mageforge-dashboard-category-score--active {
+  color: var(--category-color, var(--mageforge-text-primary));
+}
+
+/* Dashboard Issues Summary */
+.mageforge-dashboard-issues {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mageforge-dashboard-issues-heading {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--mageforge-text-muted);
+  margin: 2px 0 4px;
+}
+
+.mageforge-dashboard-issue {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--mageforge-radius-sm);
+  background: var(--mageforge-surface-card);
+  border: 1px solid var(--mageforge-border-color);
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.mageforge-dashboard-issue:hover {
+  background: var(--mageforge-surface-card-hover);
+}
+
+.mageforge-dashboard-issue--error {
+  border-left: 3px solid var(--mageforge-color-red);
+}
+
+.mageforge-dashboard-issue--warning {
+  border-left: 3px solid var(--mageforge-color-amber);
+}
+
+.mageforge-dashboard-issue-count {
+  font-family: var(--mageforge-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  min-width: 22px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.mageforge-dashboard-issue--error .mageforge-dashboard-issue-count {
+  color: var(--mageforge-color-red);
+}
+
+.mageforge-dashboard-issue--warning .mageforge-dashboard-issue-count {
+  color: var(--mageforge-color-amber);
+}
+
+.mageforge-dashboard-issue-label {
+  font-size: 12px;
+  color: var(--mageforge-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+}
+
+.mageforge-dashboard-issue-group {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--issue-group-color, var(--mageforge-text-muted));
+  padding: 2px;
+  flex-shrink: 0;
+  opacity: 0.75;
+}
+
+.mageforge-dashboard-issue-group svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ============================================================================
+   Page Block & Template Explorer Panel
+   ========================================================================== */
+
+.mageforge-block-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mageforge-block-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--mageforge-radius-sm);
+  background: var(--mageforge-surface-card);
+  border: 1px solid var(--mageforge-border-color);
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.mageforge-block-row:hover,
+.mageforge-block-row.is-selected {
+  background: var(--mageforge-surface-card-hover);
+  border-color: var(--mageforge-color-blue-alpha-35);
+}
+
+.mageforge-block-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.mageforge-block-row-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mageforge-block-row-template {
+  font-family: var(--mageforge-font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--mageforge-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mageforge-block-row-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--mageforge-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mageforge-block-row-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+/* ============================================================================
+   Unified Settings Panel
+   ========================================================================== */
+
+.mageforge-settings-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mageforge-settings-card {
+  padding: 12px 14px;
+  border-radius: var(--mageforge-radius-md);
+  background: var(--mageforge-surface-card);
+  border: 1px solid var(--mageforge-border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mageforge-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mageforge-settings-row-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 160px;
+  flex: 1;
+}
+
+.mageforge-settings-row-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mageforge-text-primary);
+}
+
+.mageforge-settings-row-desc {
+  font-size: 11px;
+  color: var(--mageforge-text-muted);
+}
+
+.mageforge-kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: var(--mageforge-radius-xs);
+  background: var(--mageforge-surface-code);
+  border: 1px solid var(--mageforge-border-glass);
+  font-family: var(--mageforge-font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--mageforge-text-secondary);
+}
+
+/* Per-group Audit Icon Accents */
 .mageforge-toolbar-menu-item[data-group-key="wcag"]
   .mageforge-toolbar-menu-icon {
   color: var(--mageforge-group-color-wcag);

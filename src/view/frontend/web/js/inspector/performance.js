@@ -37,10 +37,12 @@ export const performanceMethods = {
     const noDataDiv = document.createElement("div");
     noDataDiv.className = "mageforge-no-data";
     noDataDiv.innerHTML = `
-            <div class="mageforge-no-data-icon">⚡</div>
-            <div class="mageforge-no-data-title">No Performance Data</div>
-            <div class="mageforge-no-data-desc">This element is not inside a Magento template block</div>
-        `;
+      <div class="mageforge-no-data-icon">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>
+      </div>
+      <div class="mageforge-no-data-title">No Cache Metadata</div>
+      <div class="mageforge-no-data-desc">This element is outside a Magento template block with cache telemetry.</div>
+    `;
     container.appendChild(noDataDiv);
   },
 
@@ -48,56 +50,72 @@ export const performanceMethods = {
    * Render cache section
    */
   renderCacheSection(container, cacheData) {
-    // Page-level cache warning (if page is not cacheable)
     if (cacheData.pageCacheable === false) {
       const warningDiv = document.createElement("div");
       warningDiv.className = "mageforge-warning-box";
       warningDiv.innerHTML = `
-                <span style="font-size: 14px;">⚠️</span>
-                <div>
-                    <div style="font-weight: 600; margin-bottom: 2px; color: #ef4444;">Page Not Cacheable</div>
-                    <div style="color: #fca5a5; font-size: 10px;">This entire page cannot be cached (layout XML: cacheable="false")</div>
-                    <div style="color: #fca5a5; font-size: 10px; margin-top: 2px;">Block settings below are overridden by page-level config</div>
-                </div>
-            `;
+        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+        <div>
+          <div style="font-weight: 600;">Full Page Cache Bypassed</div>
+          <div class="mageforge-metric-subtext">Layout XML declares <code class="mageforge-code-tag">cacheable="false"</code> on this page.</div>
+        </div>
+      `;
       container.appendChild(warningDiv);
     }
 
-    // Block-level cacheable status
-    const cacheableText = cacheData.cacheable ? "✅ Yes" : "❌ No";
-    const cacheableColor = cacheData.cacheable ? "#34d399" : "#94a3b8";
+    const cacheGrid = document.createElement("div");
+    cacheGrid.className = "mageforge-meta-grid";
+
+    const cacheableText = cacheData.cacheable ? "Cacheable" : "Not Cacheable";
+    const cacheableColor = cacheData.cacheable ? "green" : "amber";
     const cacheableLabel =
       cacheData.pageCacheable === false
-        ? "Block Cacheable (ignored)"
-        : "Block Cacheable";
-    container.appendChild(
+        ? "Block Cache (overridden)"
+        : "Block Cache";
+    cacheGrid.appendChild(
       this.createInfoSection(cacheableLabel, cacheableText, cacheableColor),
     );
 
-    // Cache lifetime (show for all cacheable blocks)
     if (cacheData.cacheable) {
       const lifetimeText =
         cacheData.lifetime === null || cacheData.lifetime === 0
           ? "Unlimited"
           : `${cacheData.lifetime}s`;
-      container.appendChild(
-        this.createInfoSection("Cache Lifetime", lifetimeText, "#60a5fa"),
+      cacheGrid.appendChild(
+        this.createInfoSection("Cache Lifetime", lifetimeText, "blue"),
       );
     }
 
-    // Cache key
+    container.appendChild(cacheGrid);
+
     if (cacheData.key && cacheData.key !== "") {
       container.appendChild(
-        this.createInfoSection("Cache Key", cacheData.key, "#a78bfa"),
+        this.createInfoSection("Cache Key", cacheData.key, "purple"),
       );
     }
 
-    // Cache tags
     if (cacheData.tags && cacheData.tags.length > 0) {
-      const tagsText = cacheData.tags.join(", ");
-      container.appendChild(
-        this.createInfoSection("Cache Tags", tagsText, "#22d3ee"),
-      );
+      const tagsCard = document.createElement("div");
+      tagsCard.className = "mageforge-info-section";
+      const title = document.createElement("div");
+      title.className = "mageforge-info-title mageforge-text-cyan";
+      title.textContent = `Cache Tags (${cacheData.tags.length})`;
+      const tagList = document.createElement("div");
+      tagList.className = "mageforge-tag-list";
+      cacheData.tags.forEach((t) => {
+        const chip = document.createElement("span");
+        chip.className = "mageforge-tag";
+        chip.textContent = t;
+        chip.title = "Click to copy cache tag";
+        chip.onclick = (e) => {
+          e.stopPropagation();
+          navigator.clipboard?.writeText(t);
+        };
+        tagList.appendChild(chip);
+      });
+      tagsCard.appendChild(title);
+      tagsCard.appendChild(tagList);
+      container.appendChild(tagsCard);
     }
   },
 
@@ -147,9 +165,8 @@ export const performanceMethods = {
     }
 
     const divider = document.createElement("div");
-    divider.style.cssText =
-      "border-top: 1px solid rgba(255,255,255,0.1); margin: 12px 0 8px; padding-top: 8px; font-size: 10px; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em;";
-    divider.textContent = "Global Page-Metrics";
+    divider.className = "mageforge-section-divider";
+    divider.textContent = "Global Page Metrics";
     container.appendChild(divider);
 
     const dclColor =
@@ -189,18 +206,18 @@ export const performanceMethods = {
       const renderTime = parseFloat(blockData.performance.renderTime);
       const color = this.getRenderTimeColor(renderTime);
       const formattedTime = `${blockData.performance.renderTime} ms`;
-      container.appendChild(
-        this.createInfoSection("PHP Render Time", formattedTime, color),
+      const section = this.createInfoSection(
+        "PHP Render Time",
+        formattedTime,
+        color,
       );
 
       const desc = document.createElement("div");
-      desc.style.fontSize = "10px";
-      desc.style.color = "#94a3b8";
-      desc.style.marginTop = "-8px";
-      desc.style.marginBottom = "12px";
-      desc.textContent = "Server-side processing time for this block";
-      container.appendChild(desc);
+      desc.className = "mageforge-metric-subtext";
+      desc.textContent = "Server-side processing time for this Magento block";
+      section.appendChild(desc);
 
+      container.appendChild(section);
       return true;
     }
     return false;
@@ -214,19 +231,12 @@ export const performanceMethods = {
       if (isLCP) {
         const lcpValue = this.webVitals.lcp.value.toFixed(0);
         const lcpColor =
-          lcpValue < 2500 ? "#34d399" : lcpValue < 4000 ? "#f59e0b" : "#ef4444";
+          lcpValue < 2500 ? "green" : lcpValue < 4000 ? "amber" : "red";
         container.appendChild(
           this.createInfoSection(
             "LCP (Largest Contentful Paint)",
-            `${lcpValue} ms`,
+            `${lcpValue} ms — Critical LCP Element`,
             lcpColor,
-          ),
-        );
-        container.appendChild(
-          this.createInfoSection(
-            "LCP Element",
-            "✅ This element is critical for LCP!",
-            "#ef4444",
           ),
         );
         return true;
@@ -381,10 +391,12 @@ export const performanceMethods = {
     const noDataDiv = document.createElement("div");
     noDataDiv.className = "mageforge-no-data";
     noDataDiv.innerHTML = `
-            <div class="mageforge-no-data-icon">🌐</div>
-            <div class="mageforge-no-data-title">No Element-Specific Metrics</div>
-            <div class="mageforge-no-data-desc">This element has no measurable browser performance impact</div>
-        `;
+      <div class="mageforge-no-data-icon">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
+      </div>
+      <div class="mageforge-no-data-title">No Element-Specific Browser Metrics</div>
+      <div class="mageforge-no-data-desc">This element recorded no layout shifts, LCP candidate entry, or media resources.</div>
+    `;
     container.appendChild(noDataDiv);
   },
 

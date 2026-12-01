@@ -20,6 +20,14 @@ import { applyHighlight, clearHighlight } from "./highlight.js";
  * @param {(context: object, elements: Element[] | { errors: Element[], warnings: Element[] }) => void} [onComplete] - Optional post-processing callback
  * @returns {{ key: string, icon: string, label: string, description: string, run: (context: object, active: boolean) => void }}
  */
+function isMageForgeInternalElement(el) {
+  return Boolean(
+    el?.closest?.(
+      ".mageforge-toolbar, .mageforge-inspector, .mageforge-inspector-hover-hud, .mageforge-tab-order-overlay",
+    ),
+  );
+}
+
 export function createAudit(meta, detect, onComplete) {
   const { key, icon, label, description } = meta;
 
@@ -36,7 +44,22 @@ export function createAudit(meta, detect, onComplete) {
       return;
     }
 
-    const result = detect(context);
+    const rawResult = detect(context);
+    const result = Array.isArray(rawResult)
+      ? rawResult.filter((el) => !isMageForgeInternalElement(el))
+      : rawResult &&
+          typeof rawResult === "object" &&
+          "errors" in rawResult &&
+          "warnings" in rawResult
+        ? {
+            errors: rawResult.errors.filter(
+              (el) => !isMageForgeInternalElement(el),
+            ),
+            warnings: rawResult.warnings.filter(
+              (el) => !isMageForgeInternalElement(el),
+            ),
+          }
+        : rawResult;
 
     // Support error/warning split: { errors: Element[], warnings: Element[] }
     if (

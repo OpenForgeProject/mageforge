@@ -1,7 +1,9 @@
 /**
- * MageForge Toolbar - Position Variants
+ * MageForge DevTools - Position & Docked Drawer Variants
  *
- * Styles for different toolbar positions on the page.
+ * Supports all 4 floating dock corners AND a full-height right-side DevTools
+ * drawer mode (data-panel-mode="docked") so developers can inspect pages
+ * without covering the storefront viewport.
  *
  * @package OpenForgeProject\MageForge
  * @license GPL-3.0
@@ -26,24 +28,57 @@
   right: 16px;
 }
 
-/* Menu opens downward for top positions */
-.mageforge-toolbar[data-position^="top"] .mageforge-toolbar-menu {
+/* Floating Panel: opens downward when dock is at top */
+.mageforge-toolbar:not([data-panel-mode="docked"])[data-position^="top"]
+  .mageforge-toolbar-menu {
   bottom: auto;
-  top: calc(100% + 8px);
-  transform: translateY(-8px);
+  top: calc(100% + 10px);
+  transform: translateY(-6px);
 }
 
-.mageforge-toolbar[data-position^="top"]
+.mageforge-toolbar:not([data-panel-mode="docked"])[data-position^="top"]
   .mageforge-toolbar-menu.mageforge-menu-open {
   transform: translateY(0);
 
   @starting-style {
-    transform: translateY(-8px);
+    transform: translateY(-6px);
   }
 }
 
-/* Menu anchors to right edge for right positions */
-.mageforge-toolbar[data-position$="right"] .mageforge-toolbar-menu {
+/* Floating Panel: anchors to right edge when dock is on right */
+.mageforge-toolbar:not([data-panel-mode="docked"])[data-position$="right"]
+  .mageforge-toolbar-menu {
   left: auto;
   right: 0;
+}
+
+/* Docked Right Sidebar Drawer Mode */
+.mageforge-toolbar[data-panel-mode="docked"] .mageforge-toolbar-menu {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  bottom: 60px;
+  left: auto;
+  width: min(620px, calc(100vw - 24px));
+  min-width: 0;
+  height: auto;
+  max-height: none;
+  min-height: 0;
+  transform: translateX(12px);
+}
+
+.mageforge-toolbar[data-panel-mode="docked"][data-position^="top"]
+  .mageforge-toolbar-menu {
+  top: 58px;
+  bottom: 12px;
+}
+
+.mageforge-toolbar[data-panel-mode="docked"]
+  .mageforge-toolbar-menu.mageforge-menu-open {
+  transform: translateX(0);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateX(12px);
+  }
 }

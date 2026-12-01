@@ -1,7 +1,5 @@
 /**
- * MageForge Toolbar - Menu Footer
- *
- * Styles for the menu footer section.
+ * MageForge DevTools - Panel Footer & Segmented Controls
  *
  * @package OpenForgeProject\MageForge
  * @license GPL-3.0
@@ -9,56 +7,63 @@
 
 .mageforge-toolbar-menu-footer {
   border-top: 1px solid var(--mageforge-border-color);
-  margin-top: auto; /* pin to bottom of flex container */
-  padding-top: 6px;
+  margin-top: auto;
+  background: var(--mageforge-surface-sidebar);
+  flex-shrink: 0;
 }
-
-/* ── Footer toolbar row (credit + theme + export) ─────────────────────────── */
 
 .mageforge-footer-toolbar-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 6px 6px 16px;
+  padding: 6px 12px;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .mageforge-footer-toolbar-label {
-  font-family: var(--mageforge-font-family);
   font-size: 10px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--mageforge-color-slate-400);
-  padding: 3px 6px 3px 8px;
+  color: var(--mageforge-text-muted);
+  padding: 0 5px 0 6px;
 }
 
 .mageforge-segmented-toggle {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 2px;
-  background: rgba(var(--mageforge-color-white-rgb), 0.06);
-  border-radius: 6px;
+  background: var(--mageforge-surface-glass);
+  border: 1px solid var(--mageforge-border-color);
+  border-radius: var(--mageforge-radius-sm);
   padding: 2px;
 }
 
 .mageforge-segmented-btn {
-  padding: 3px 8px;
-  border-radius: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--mageforge-radius-xs);
   border: none;
   background: transparent;
-  color: var(--mageforge-color-slate-400);
+  color: var(--mageforge-text-muted);
   font-family: var(--mageforge-font-family);
-  font-size: 10px;
-  font-weight: 500;
+  font-size: 10.5px;
+  font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition:
+    background 0.14s ease,
+    color 0.14s ease;
   line-height: 1;
 }
 
-.mageforge-segmented-btn:hover {
-  color: var(--mageforge-color-white);
-  background: rgba(var(--mageforge-color-white-rgb), 0.08);
+.mageforge-segmented-btn:hover:not(:disabled) {
+  color: var(--mageforge-text-primary);
+  background: var(--mageforge-surface-glass-hover);
 }
 
 .mageforge-segmented-btn[aria-pressed="true"] {
@@ -67,86 +72,13 @@
 }
 
 .mageforge-segmented-btn:focus-visible {
-  outline: 2px solid var(--mageforge-color-blue);
+  outline: 2px solid var(--mageforge-focus-ring);
   outline-offset: 1px;
 }
 
-.mageforge-segmented-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-  pointer-events: none;
-}
-
-/* ── Nav action bar (run/reset buttons at the bottom of the tab nav) ── */
-
-.mageforge-nav-action-bar {
-  border-top: 1px solid var(--mageforge-border-color);
-  padding: 12px 8px 6px;
-}
-
-.mageforge-footer-btn-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-}
-
-.mageforge-nav-action-bar .mageforge-footer-btn-row {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-}
-
-/* Compact button styles when rendered inside the narrow nav sidebar */
-
-.mageforge-nav-action-bar .mageforge-group-run-btn {
-  font-size: 11px;
-  padding: 8px;
-  letter-spacing: 0.02em;
-  white-space: normal;
-  line-height: 1.3;
-  text-align: left;
-  justify-content: flex-start;
-}
-
-.mageforge-nav-action-bar .mageforge-group-reset-btn {
-  width: auto;
-  height: auto;
-  padding: 8px 16px;
-  gap: 6px;
-  font-family: var(--mageforge-font-family);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  line-height: 1;
-  white-space: nowrap;
-  justify-content: flex-start;
-  color: var(--mageforge-color-white);
-  background: var(--mageforge-surface-glass);
-  border-color: var(--mageforge-border-glass);
-}
-
-/* "Reset All" state: red tint to signal destructive scope */
-
-.mageforge-nav-action-bar
-  .mageforge-group-reset-btn.mageforge-group-reset-btn--all {
-  color: var(--mageforge-color-red, #ef4444);
-  background: rgba(var(--mageforge-color-red-rgb), 0.08);
-  border-color: rgba(var(--mageforge-color-red-rgb), 0.5);
-}
-
-.mageforge-nav-action-bar
-  .mageforge-group-reset-btn.mageforge-group-reset-btn--all:hover {
-  background: rgba(var(--mageforge-color-red-rgb), 0.15);
-  border-color: rgba(var(--mageforge-color-red-rgb), 0.75);
-}
-
-/* Disabled state: nothing active in the current group */
-
-.mageforge-nav-action-bar
-  .mageforge-group-reset-btn.mageforge-group-reset-btn--disabled {
-  opacity: 0.35;
+.mageforge-segmented-btn:disabled,
+.mageforge-segmented-btn.mageforge-export-btn--disabled {
+  opacity: 0.38;
   cursor: not-allowed;
   pointer-events: none;
 }

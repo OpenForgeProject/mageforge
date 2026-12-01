@@ -1,13 +1,24 @@
 /**
- * MageForge Inspector - Keyboard Shortcuts, Inspector Toggle & Element Picker
+ * MageForge Inspector - Keyboard Shortcuts, Picker Mode & DOM Stepping
  */
 
 import { matchesShortcut } from "../shortcut-parser.js";
 import { blockDataMap } from "./blockData.js";
 
+function isTypingInField(target) {
+  if (!target || !target.tagName) return false;
+  const tag = target.tagName.toLowerCase();
+  return (
+    tag === "input" ||
+    tag === "textarea" ||
+    tag === "select" ||
+    Boolean(target.isContentEditable)
+  );
+}
+
 export const pickerMethods = {
   /**
-   * Setup keyboard shortcuts
+   * Setup keyboard shortcuts (Inspector shortcut, ArrowUp/ArrowDown stepping, Esc).
    */
   setupKeyboardShortcuts() {
     this.keyboardShortcutsEnabled =
@@ -15,42 +26,87 @@ export const pickerMethods = {
     this.shortcut = this.$el?.getAttribute("data-shortcut") || "Ctrl+Shift+I";
 
     this.keydownHandler = (e) => {
-      // Configured inspector shortcut (default: Ctrl/Cmd+Shift+I)
       if (this.keyboardShortcutsEnabled && matchesShortcut(e, this.shortcut)) {
         e.preventDefault();
         this.toggleInspector();
+        return;
       }
 
-      // ESC to close
-      if (e.key === "Escape" && this.isOpen) {
-        this.closeInspector();
+      if (e.key === "Escape" && this.isPickerActive) {
+        e.preventDefault();
+        this.deactivatePicker();
+        if (this.isPinned && this.selectedElement) {
+          this.showHighlight(this.selectedElement, "pinned");
+          this.renderInspectorView(this.selectedElement);
+        } else {
+          this.hideHighlight();
+          this.renderInspectorView(null);
+        }
+        this.updateFloatingButton();
+        return;
+      }
+
+      // ArrowUp / ArrowDown stepping when picker is active or Inspector panel is open
+      if (
+        (e.key === "ArrowUp" || e.key === "ArrowDown") &&
+        !isTypingInField(e.target)
+      ) {
+        const inspectorPanelActive = Boolean(
+          document
+            .querySelector('[data-panel="inspector"]')
+            ?.classList.contains("mageforge-tab-panel-active") &&
+          document
+            .querySelector(".mageforge-toolbar-menu")
+            ?.classList.contains("mageforge-menu-open"),
+        );
+
+        if (this.isPickerActive || (inspectorPanelActive && this.isPinned)) {
+          e.preventDefault();
+          if (e.key === "ArrowUp") {
+            this.stepParentElement();
+          } else {
+            this.stepChildElement();
+          }
+        }
       }
     };
     document.addEventListener("keydown", this.keydownHandler);
   },
 
   /**
-   * Toggle inspector on/off
+   * Toggle interactive element picker mode on/off.
    */
   toggleInspector() {
-    // Closing also resets a pinned badge, otherwise the next open stays pinned
-    if (this.isOpen) {
-      this.closeInspector();
+    if (this.isPickerActive) {
+      this.deactivatePicker();
+      if (this.isPinned && this.selectedElement) {
+        this.showHighlight(this.selectedElement, "pinned");
+      } else {
+        this.isOpen = false;
+        this.hideHighlight();
+      }
+      this.renderInspectorView(this.selectedElement);
+      this.updateFloatingButton();
       return;
     }
 
     this.isOpen = true;
     this.activatePicker();
+    this.renderInspectorView(this.selectedElement);
     this.$dispatch("mageforge:inspector:opened");
     this.updateFloatingButton();
   },
 
   /**
-   * Close inspector
+   * Close inspector & clear pinned selection completely.
    */
   closeInspector() {
     this.isOpen = false;
     this.isPinned = false;
+    this.selectedElement = null;
+    this.hoveredElement = null;
+    this.previewElement = null;
+    this.childStepStack = [];
     this.ideSettingsOpen = false;
     this.ideStatusMessage = null;
     this.pendingIdeOpenPath = null;
@@ -58,42 +114,37 @@ export const pickerMethods = {
     this.removeDraggable();
     this.deactivatePicker();
     this.hideHighlight();
+    this.renderInspectorView(null);
     this.$dispatch("mageforge:inspector:closed");
     this.updateFloatingButton();
   },
 
   /**
-   * Activate element picker mode
+   * Activate live storefront element picker mode.
    */
   activatePicker() {
     this.isPickerActive = true;
     document.addEventListener("mousemove", this.mouseMoveHandler);
-    document.addEventListener("click", this.clickHandler, false); // Don't use capture
+    document.addEventListener("click", this.clickHandler, true);
     document.body.style.cursor = "crosshair";
   },
 
   /**
-   * Deactivate element picker mode
+   * Deactivate live storefront element picker mode.
    */
   deactivatePicker() {
     this.isPickerActive = false;
 
-    // Clear any pending hover timeout
     if (this.hoverTimeout) {
       clearTimeout(this.hoverTimeout);
       this.hoverTimeout = null;
     }
 
     document.removeEventListener("mousemove", this.mouseMoveHandler);
-
-    // Keep click handler active if pinned (for click-outside detection)
-    if (!this.isPinned) {
-      document.removeEventListener("click", this.clickHandler, false);
-    }
-
+    document.removeEventListener("click", this.clickHandler, true);
     document.body.style.cursor = "";
+    this.hideHoverHud();
 
-    // Only hide if not pinned
     if (!this.isPinned) {
       this.hideHighlight();
     }
@@ -103,81 +154,57 @@ export const pickerMethods = {
   },
 
   /**
-   * Handle mouse move over elements
+   * Handle mouse move over storefront elements during picker mode.
    */
   handleMouseMove(e) {
     if (!this.isPickerActive) return;
 
-    // Don't update if badge is pinned
-    if (this.isPinned) return;
-
-    // Don't update if mouse is over the floating button
-    if (this._inspectorFloatButton?.contains(e.target)) {
-      return;
-    }
-
-    // Don't update if mouse is over the info badge
-    if (this.infoBadge && this.infoBadge.contains(e.target)) {
+    if (
+      e.target?.closest?.(
+        ".mageforge-toolbar, .mageforge-inspector, .mageforge-inspector-hover-hud",
+      )
+    ) {
+      this.hideHoverHud();
       return;
     }
 
     const element = this.findInspectableElement(e.target);
 
-    // Clear any existing hover timeout
     if (this.hoverTimeout) {
       clearTimeout(this.hoverTimeout);
       this.hoverTimeout = null;
     }
 
     if (element && element !== this.hoveredElement) {
-      // Debounce hover updates for accurate positioning
       this.hoverTimeout = setTimeout(() => {
-        const now = Date.now();
         this.hoveredElement = element;
-        this.showHighlight(element);
+        this.childStepStack = [];
+        this.showHighlight(element, "hover");
         this.updatePanelData(element);
         this.showInfoBadge(element);
-        // Only update the throttle timestamp when enough time has passed
-        if (now - this.lastBadgeUpdate >= this.badgeUpdateDelay) {
-          this.lastBadgeUpdate = now;
-        }
       }, this.hoverDelay);
     } else if (!element && this.hoveredElement) {
-      // Only hide highlight when leaving element, keep badge visible
-      if (this.highlightBox) {
+      this.hoveredElement = null;
+      this.hideHoverHud();
+      if (this.isPinned && this.selectedElement) {
+        this.showHighlight(this.selectedElement, "pinned");
+      } else if (this.highlightBox) {
         this.highlightBox.style.display = "none";
       }
-      // Forget the element so hovering it again shows the highlight again
-      this.hoveredElement = null;
-      // Badge stays visible until hovering another element
     }
   },
 
   /**
-   * Handle click on element
+   * Handle click on storefront element during picker mode.
    */
   handleClick(e) {
-    // Handle click outside badge when pinned
-    if (this.isPinned && this.infoBadge) {
-      // Check if click is outside badge
-      if (
-        !this.infoBadge.contains(e.target) &&
-        (!this._inspectorFloatButton ||
-          !this._inspectorFloatButton.contains(e.target))
-      ) {
-        this.unpinBadge();
-        return;
-      }
-      // Click inside badge - do nothing, let it stay open
-      return;
-    }
-
     if (!this.isPickerActive) return;
 
-    // Don't handle clicks on the info badge during picking
+    // Allow clicks inside MageForge DevTools UI to operate normally
     if (
-      this.infoBadge &&
-      (this.infoBadge.contains(e.target) || this.infoBadge === e.target)
+      e.target?.closest?.(
+        ".mageforge-toolbar, .mageforge-inspector, .mageforge-inspector-hover-hud",
+      )
     ) {
       return;
     }
@@ -185,94 +212,216 @@ export const pickerMethods = {
     e.preventDefault();
     e.stopPropagation();
 
-    const element = this.findInspectableElement(e.target);
+    const element =
+      this.hoveredElement || this.findInspectableElement(e.target);
 
     if (element) {
-      this.selectedElement = element;
-      this.updatePanelData(element);
-      this.pinBadge();
+      this.selectElementForInspection(element, {
+        scrollIntoView: false,
+        openPanel: true,
+      });
     }
   },
 
   /**
-   * Pin the badge after element selection
+   * Select/pin an element, stop picker mode, highlight it, and open the Inspector tab.
+   */
+  selectElementForInspection(
+    element,
+    { scrollIntoView = false, openPanel = true } = {},
+  ) {
+    if (!element || !element.isConnected) return;
+
+    const changed = this.selectedElement !== element;
+    this.selectedElement = element;
+    this.isOpen = true;
+    this.isPinned = true;
+    if (changed) {
+      this.ideStatusMessage = null;
+      this.pendingIdeOpenPath = null;
+    }
+
+    this.deactivatePicker();
+    this.updatePanelData(element);
+
+    if (scrollIntoView) {
+      element.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+
+    this.showHighlight(element, "pinned");
+    this.renderInspectorView(element);
+    this.updateFloatingButton();
+
+    if (openPanel) {
+      window.dispatchEvent(
+        new CustomEvent("mageforge:inspector:open-panel", {
+          detail: { tab: "inspector" },
+        }),
+      );
+    }
+  },
+
+  /**
+   * Pin current selection (retained for compatibility).
    */
   pinBadge() {
-    this.isPinned = true;
-    this.deactivatePicker();
-    // Keep highlight and badge visible
-    // Update badge to show close button
     if (this.selectedElement) {
-      if (
-        this.infoBadge &&
-        this.infoBadge._currentElement !== this.selectedElement
-      ) {
-        this.ideStatusMessage = null;
-        this.pendingIdeOpenPath = null;
-        this.infoBadge.dataset.currentElement =
-          this.selectedElement.getAttribute("data-mageforge-id") ?? "";
-        this.infoBadge._currentElement = this.selectedElement;
-      }
-      this.buildBadgeContent(this.selectedElement);
+      this.selectElementForInspection(this.selectedElement, {
+        scrollIntoView: false,
+        openPanel: true,
+      });
     }
-    this.setupDraggable();
   },
 
   /**
-   * Unpin and close the badge
+   * Unpin current selection and optionally re-enter picker mode.
    */
-  unpinBadge() {
+  unpinBadge(reactivatePicker = false) {
     this.isPinned = false;
+    this.selectedElement = null;
+    this.childStepStack = [];
     this.ideSettingsOpen = false;
     this.ideStatusMessage = null;
     this.pendingIdeOpenPath = null;
     this.pendingIdeFocusSelector = null;
     this.removeDraggable();
     this.hideHighlight();
-    this.selectedElement = null;
 
-    // Remove click handler
-    document.removeEventListener("click", this.clickHandler, false);
-
-    // Reactivate picker if inspector is still open
-    if (this.isOpen) {
+    if (reactivatePicker && this.isOpen) {
       this.activatePicker();
+    } else {
+      this.isOpen = false;
+    }
+
+    this.renderInspectorView(null);
+    this.updateFloatingButton();
+  },
+
+  /**
+   * Check whether a parent inspectable element exists above target.
+   */
+  canStepParent(element) {
+    const active = element || this.hoveredElement || this.selectedElement;
+    if (!active || !active.parentElement) return false;
+    const p = active.parentElement;
+    return p !== document.body && p !== document.documentElement;
+  },
+
+  /**
+   * Check whether we can step down to a previous child or first child element.
+   */
+  canStepChild(element) {
+    if (this.childStepStack?.length > 0) return true;
+    const active = element || this.hoveredElement || this.selectedElement;
+    if (!active) return false;
+    return Array.from(active.children || []).some(
+      (c) =>
+        !c.classList.contains("mageforge-toolbar") &&
+        !c.classList.contains("mageforge-inspector"),
+    );
+  },
+
+  /**
+   * Step up to parent element / Magento block.
+   */
+  stepParentElement() {
+    const current = this.isPickerActive
+      ? this.hoveredElement || this.selectedElement
+      : this.selectedElement;
+    if (!this.canStepParent(current)) return;
+
+    const parent = current.parentElement;
+    this.childStepStack.push(current);
+
+    const block = this.findBlockForElement(parent);
+    if (block?.data) blockDataMap.set(parent, block.data);
+
+    if (this.isPickerActive && !this.isPinned) {
+      this.hoveredElement = parent;
+      this.showHighlight(parent, "hover");
+      this.updatePanelData(parent);
+      this.showInfoBadge(parent);
+    } else {
+      this.selectElementForInspection(parent, {
+        scrollIntoView: false,
+        openPanel: false,
+      });
     }
   },
 
   /**
-   * Find nearest inspectable element
+   * Step down to previous child in stack or first child element.
+   */
+  stepChildElement() {
+    const current = this.isPickerActive
+      ? this.hoveredElement || this.selectedElement
+      : this.selectedElement;
+    if (!current) return;
+
+    let nextChild = null;
+    while (this.childStepStack.length > 0) {
+      const candidate = this.childStepStack.pop();
+      if (candidate?.isConnected) {
+        nextChild = candidate;
+        break;
+      }
+    }
+
+    if (!nextChild) {
+      nextChild =
+        Array.from(current.children || []).find(
+          (c) =>
+            !c.classList.contains("mageforge-toolbar") &&
+            !c.classList.contains("mageforge-inspector"),
+        ) || null;
+    }
+    if (!nextChild) return;
+
+    const block = this.findBlockForElement(nextChild);
+    if (block?.data) blockDataMap.set(nextChild, block.data);
+
+    if (this.isPickerActive && !this.isPinned) {
+      this.hoveredElement = nextChild;
+      this.showHighlight(nextChild, "hover");
+      this.updatePanelData(nextChild);
+      this.showInfoBadge(nextChild);
+    } else {
+      this.selectElementForInspection(nextChild, {
+        scrollIntoView: false,
+        openPanel: false,
+      });
+    }
+  },
+
+  /**
+   * Find nearest inspectable element on the storefront.
    */
   findInspectableElement(target) {
-    if (!target) return null;
+    if (!target || !target.tagName) return null;
 
-    // Skip inspector's own elements
     if (
-      target.classList &&
-      (target.classList.contains("mageforge-inspector") ||
-        target.closest(".mageforge-inspector"))
+      target.closest?.(
+        ".mageforge-toolbar, .mageforge-inspector, .mageforge-inspector-hover-hud",
+      )
     ) {
       return null;
     }
 
-    // Skip body and html
     if (target.tagName === "BODY" || target.tagName === "HTML") {
       return null;
     }
 
-    // Check if this element is part of a MageForge block
     const block = this.findBlockForElement(target);
     if (block) {
       blockDataMap.set(target, block.data);
       return target;
     }
 
-    // For PageBuilder elements where no block could be resolved (e.g. injection
-    // was skipped entirely), still open the inspector showing inherited/no-data state.
     if (target.closest("[data-content-type]")) {
       return target;
     }
 
-    return null;
+    // Allow inspecting any meaningful DOM element even outside explicit blocks
+    return target;
   },
 };

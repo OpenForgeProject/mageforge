@@ -5,6 +5,18 @@
 const IDE_STORAGE_KEY = "mageforge_inspector_ide_settings";
 const THEME_STORAGE_KEY = "mageforge_inspector_target_theme";
 
+const ICON_IDE_GEAR =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>';
+
+const ICON_IDE_EXTERNAL =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7"></path><polyline points="7 7 17 7 17 17"></polyline></svg>';
+
+const ICON_IDE_BOLT =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>';
+
+const ICON_IDE_CHECK =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+
 const CONTAINER_PATH_PREFIXES = [
   "/var/www",
   "/srv/",
@@ -180,6 +192,10 @@ export const ideMethods = {
     } catch {
       // Ignore storage quota / private mode failures; keep in-memory state
     }
+
+    window.dispatchEvent(
+      new CustomEvent("mageforge:toolbar:ide-settings-updated"),
+    );
   },
 
   /**
@@ -223,6 +239,9 @@ export const ideMethods = {
     } catch {
       // Ignore sessionStorage errors
     }
+    window.dispatchEvent(
+      new CustomEvent("mageforge:toolbar:ide-settings-updated"),
+    );
   },
 
   /**
@@ -444,20 +463,19 @@ export const ideMethods = {
   },
 
   /**
-   * Return the element currently displayed in the active Inspector badge, if any
+   * Return the element currently displayed in the active Inspector view, if any
    */
   getDisplayedBadgeElement() {
-    if (
-      !this.isOpen ||
-      !this.infoBadge ||
-      this.infoBadge.style.display === "none"
-    ) {
+    if (!this.isOpen && !this.isPinned) {
       return null;
     }
+    const host =
+      (typeof this.getUnifiedHost === "function" && this.getUnifiedHost()) ||
+      this.infoBadge;
     return (
       this.selectedElement ||
       this.hoveredElement ||
-      this.infoBadge._currentElement ||
+      host?._currentElement ||
       null
     );
   },
@@ -591,10 +609,13 @@ export const ideMethods = {
 
     this.buildBadgeContent(target);
 
-    if (this.ideSettingsOpen && this.pendingIdeOpenPath && this.infoBadge) {
+    const mount =
+      (typeof this.getUnifiedHost === "function" && this.getUnifiedHost()) ||
+      this.infoBadge;
+    if (this.ideSettingsOpen && this.pendingIdeOpenPath && mount) {
       const selector =
         this.pendingIdeFocusSelector || ".mageforge-ide-host-input";
-      const inputEl = this.infoBadge.querySelector(selector);
+      const inputEl = mount.querySelector(selector);
       if (inputEl) {
         inputEl.focus();
       }
@@ -685,7 +706,8 @@ export const ideMethods = {
     settingsBtn.className =
       "mageforge-ide-settings-toggle" + (this.ideSettingsOpen ? " active" : "");
     settingsBtn.title = "Configure IDE & Host Path (saved in browser)";
-    settingsBtn.textContent = `⚙ ${editorLabel}`;
+    settingsBtn.innerHTML = `${ICON_IDE_GEAR}<span></span>`;
+    settingsBtn.querySelector("span").textContent = editorLabel;
     settingsBtn.onclick = (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -746,7 +768,8 @@ export const ideMethods = {
     const openBtn = document.createElement("button");
     openBtn.type = "button";
     openBtn.className = "mageforge-ide-btn mageforge-ide-btn--open";
-    openBtn.textContent = `↗ Open in ${editorLabel}`;
+    openBtn.innerHTML = `${ICON_IDE_EXTERNAL}<span></span>`;
+    openBtn.querySelector("span").textContent = `Open in ${editorLabel}`;
     openBtn.title = `Open ${this.resolveHostFilePath(data.template)} in ${editorLabel}`;
     openBtn.onclick = (e) => {
       e.preventDefault();
@@ -856,14 +879,14 @@ export const ideMethods = {
     if (inSelectedTheme) {
       overrideBtn.disabled = true;
       overrideBtn.classList.add("is-overridden");
-      overrideBtn.textContent = "✓ Overridden";
+      overrideBtn.innerHTML = `${ICON_IDE_CHECK}<span>Overridden</span>`;
       overrideBtn.title = `Rendered from ${this.selectedOverrideTheme}`;
       return overrideBtn;
     }
 
     if (recordedOverridePath) {
       overrideBtn.classList.add("is-overridden");
-      overrideBtn.textContent = "↗ Open Override";
+      overrideBtn.innerHTML = `${ICON_IDE_EXTERNAL}<span>Open Override</span>`;
       overrideBtn.title = `Open ${this.resolveHostFilePath(recordedOverridePath)} in ${editorLabel}`;
       overrideBtn.onclick = (e) => {
         e.preventDefault();
@@ -874,7 +897,7 @@ export const ideMethods = {
       return overrideBtn;
     }
 
-    overrideBtn.textContent = "⚡ Override & Open";
+    overrideBtn.innerHTML = `${ICON_IDE_BOLT}<span>Override & Open</span>`;
     overrideBtn.title = `Copy template into ${this.selectedOverrideTheme}, clean caches, and open in ${editorLabel}`;
     overrideBtn.onclick = (e) => {
       e.preventDefault();
@@ -886,16 +909,28 @@ export const ideMethods = {
   },
 
   /**
-   * Create the copyable monospace path span matching createInfoSection behavior
+   * Create the copyable monospace path row matching createInfoSection behavior
    */
   createCopyableValueSpan(text) {
-    const textSpan = document.createElement("span");
-    textSpan.className = "mageforge-info-value";
-    textSpan.textContent = text;
-    textSpan.title = "Click to copy";
+    const valueBtn = document.createElement("div");
+    valueBtn.className = "mageforge-info-value";
+    valueBtn.setAttribute("role", "button");
+    valueBtn.setAttribute("tabindex", "0");
+    valueBtn.title = "Click to copy";
 
-    const originalText = text;
-    textSpan.onclick = (e) => {
+    const valueText = document.createElement("span");
+    valueText.className = "mageforge-info-value-text";
+    valueText.textContent = text;
+
+    const copyHint = document.createElement("span");
+    copyHint.className = "mageforge-info-copy-hint";
+    copyHint.textContent = "Copy";
+
+    valueBtn.appendChild(valueText);
+    valueBtn.appendChild(copyHint);
+
+    const originalText = String(text ?? "");
+    const performCopy = (e) => {
       e.preventDefault();
       e.stopPropagation();
 
@@ -903,22 +938,27 @@ export const ideMethods = {
         navigator.clipboard
           .writeText(originalText)
           .then(() => {
-            textSpan.textContent = "copied!";
-            textSpan.classList.add("copied");
+            copyHint.textContent = "Copied";
+            valueBtn.classList.add("copied");
             setTimeout(() => {
-              textSpan.textContent = originalText;
-              textSpan.classList.remove("copied");
-            }, 1500);
+              copyHint.textContent = "Copy";
+              valueBtn.classList.remove("copied");
+            }, 1400);
           })
           .catch(() => {
-            this.legacyCopy(originalText, textSpan);
+            this.legacyCopy(originalText, valueBtn, copyHint);
           });
       } else {
-        this.legacyCopy(originalText, textSpan);
+        this.legacyCopy(originalText, valueBtn, copyHint);
       }
     };
 
-    return textSpan;
+    valueBtn.onclick = performCopy;
+    valueBtn.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === " ") performCopy(e);
+    };
+
+    return valueBtn;
   },
 
   /**

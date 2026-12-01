@@ -1,7 +1,10 @@
 /**
- * MageForge Toolbar - CSS Variables
+ * MageForge DevTools - Unified Design Tokens & CSS Variables
  *
- * All custom properties used across the toolbar component.
+ * Single source of truth for both Toolbar and Inspector components.
+ * Uses strict pixel sizing and semantic surface/text/border tokens so shop
+ * themes (Luma 62.5% root font-size, Hyva Tailwind preflight, custom CSS)
+ * never alter MageForge visuals.
  *
  * @package OpenForgeProject\MageForge
  * @license GPL-3.0
@@ -12,37 +15,49 @@
   --mageforge-font-family:
     "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, sans-serif;
+  --mageforge-font-mono:
+    "JetBrains Mono", "SF Mono", "Fira Code", "Cascadia Code", "Menlo",
+    "Consolas", monospace;
 
-  /* Brand Colors */
+  /* Core Palette */
   --mageforge-color-white: #ffffff;
   --mageforge-color-black: #000000;
+  --mageforge-color-brand: #f97316;
+  --mageforge-color-brand-light: #fb923c;
   --mageforge-color-blue: #3b82f6;
+  --mageforge-color-blue-light: #60a5fa;
   --mageforge-color-blue-dark: #2563eb;
   --mageforge-color-green: #10b981;
   --mageforge-color-green-dark: #059669;
   --mageforge-color-red: #ef4444;
   --mageforge-color-red-light: #fca5a5;
   --mageforge-color-yellow: #fbbf24;
+  --mageforge-color-amber: #f59e0b;
+  --mageforge-color-orange: #fb923c;
+  --mageforge-color-pink: #ec4899;
+  --mageforge-color-purple: #a855f7;
+  --mageforge-color-cyan: #06b6d4;
+  --mageforge-color-fuchsia: #d946ef;
+  --mageforge-color-fuchsia-light: #e879f9;
+  --mageforge-color-teal: #14b8a6;
+
+  /* Neutral Slate Scale */
+  --mageforge-color-slate-50: #f8fafc;
   --mageforge-color-slate-100: #f1f5f9;
   --mageforge-color-slate-200: #e2e8f0;
   --mageforge-color-slate-300: #cbd5e1;
   --mageforge-color-slate-400: #94a3b8;
   --mageforge-color-slate-500: #64748b;
-  --mageforge-color-slate-900: #1e293b;
-  --mageforge-color-slate-950: #0f172a;
-  --mageforge-color-slate-50: #f8fafc;
-  --mageforge-color-orange: #fb923c;
-  --mageforge-color-pink: #c850c0;
-  --mageforge-color-purple: #a855f7;
-  --mageforge-color-amber: #edb04d;
-  --mageforge-color-cyan: #22d3ee;
-  --mageforge-color-fuchsia: #d946ef;
-  --mageforge-color-fuchsia-light: #e879f9;
-  --mageforge-color-teal: #14b8a6;
+  --mageforge-color-slate-600: #475569;
+  --mageforge-color-slate-700: #334155;
+  --mageforge-color-slate-800: #1e293b;
+  --mageforge-color-slate-900: #0f172a;
+  --mageforge-color-slate-950: #090d16;
 
-  /* RGB channels for alpha variants */
+  /* RGB channels (only used here to compose semantic alpha tokens) */
   --mageforge-color-white-rgb: 255, 255, 255;
   --mageforge-color-black-rgb: 0, 0, 0;
+  --mageforge-color-brand-rgb: 249, 115, 22;
   --mageforge-color-blue-rgb: 59, 130, 246;
   --mageforge-color-blue-dark-rgb: 37, 99, 235;
   --mageforge-color-green-rgb: 16, 185, 129;
@@ -50,37 +65,82 @@
   --mageforge-color-red-rgb: 239, 68, 68;
   --mageforge-color-red-light-rgb: 252, 165, 165;
   --mageforge-color-yellow-rgb: 251, 191, 36;
-  --mageforge-color-amber-rgb: 237, 176, 77;
-  --mageforge-color-slate-400-rgb: 148, 163, 184;
-  --mageforge-color-slate-500-rgb: 100, 116, 139;
-  --mageforge-color-slate-900-rgb: 30, 41, 59;
-  --mageforge-color-slate-950-rgb: 15, 23, 42;
-  --mageforge-color-slate-50-rgb: 248, 250, 252;
+  --mageforge-color-amber-rgb: 245, 158, 11;
   --mageforge-color-orange-rgb: 251, 146, 60;
   --mageforge-color-purple-rgb: 168, 85, 247;
+  --mageforge-color-cyan-rgb: 6, 182, 212;
   --mageforge-color-fuchsia-rgb: 217, 70, 239;
   --mageforge-color-teal-rgb: 20, 184, 166;
+  --mageforge-color-slate-400-rgb: 148, 163, 184;
+  --mageforge-color-slate-500-rgb: 100, 116, 139;
+  --mageforge-color-slate-900-rgb: 15, 23, 42;
+  --mageforge-color-slate-950-rgb: 9, 13, 22;
+  --mageforge-color-slate-50-rgb: 248, 250, 252;
 
-  /* Alpha variants */
+  /* Status & Accent Alpha Tokens */
+  --mageforge-color-brand-alpha-12: rgba(
+    var(--mageforge-color-brand-rgb),
+    0.12
+  );
+  --mageforge-color-brand-alpha-25: rgba(
+    var(--mageforge-color-brand-rgb),
+    0.25
+  );
+  --mageforge-color-blue-alpha-08: rgba(var(--mageforge-color-blue-rgb), 0.08);
+  --mageforge-color-blue-alpha-12: rgba(var(--mageforge-color-blue-rgb), 0.12);
+  --mageforge-color-blue-alpha-15: rgba(var(--mageforge-color-blue-rgb), 0.15);
+  --mageforge-color-blue-alpha-25: rgba(var(--mageforge-color-blue-rgb), 0.25);
+  --mageforge-color-blue-alpha-35: rgba(var(--mageforge-color-blue-rgb), 0.35);
+  --mageforge-color-green-alpha-12: rgba(
+    var(--mageforge-color-green-rgb),
+    0.12
+  );
   --mageforge-color-green-alpha-15: rgba(
     var(--mageforge-color-green-rgb),
     0.15
   );
+  --mageforge-color-green-alpha-30: rgba(var(--mageforge-color-green-rgb), 0.3);
   --mageforge-color-green-alpha-35: rgba(
     var(--mageforge-color-green-rgb),
     0.35
   );
+  --mageforge-color-red-alpha-10: rgba(var(--mageforge-color-red-rgb), 0.1);
   --mageforge-color-red-alpha-15: rgba(var(--mageforge-color-red-rgb), 0.15);
+  --mageforge-color-red-alpha-30: rgba(var(--mageforge-color-red-rgb), 0.3);
   --mageforge-color-red-alpha-35: rgba(var(--mageforge-color-red-rgb), 0.35);
+  --mageforge-color-amber-alpha-12: rgba(
+    var(--mageforge-color-amber-rgb),
+    0.12
+  );
   --mageforge-color-amber-alpha-15: rgba(
     var(--mageforge-color-amber-rgb),
     0.15
   );
+  --mageforge-color-amber-alpha-30: rgba(var(--mageforge-color-amber-rgb), 0.3);
   --mageforge-color-amber-alpha-35: rgba(
     var(--mageforge-color-amber-rgb),
     0.35
   );
-  --mageforge-color-blue-alpha-35: rgba(var(--mageforge-color-blue-rgb), 0.35);
+  --mageforge-color-purple-alpha-12: rgba(
+    var(--mageforge-color-purple-rgb),
+    0.12
+  );
+  --mageforge-color-purple-alpha-28: rgba(
+    var(--mageforge-color-purple-rgb),
+    0.28
+  );
+  --mageforge-color-orange-alpha-12: rgba(
+    var(--mageforge-color-orange-rgb),
+    0.12
+  );
+  --mageforge-color-orange-alpha-28: rgba(
+    var(--mageforge-color-orange-rgb),
+    0.28
+  );
+  --mageforge-color-teal-alpha-12: rgba(var(--mageforge-color-teal-rgb), 0.12);
+  --mageforge-color-teal-alpha-28: rgba(var(--mageforge-color-teal-rgb), 0.28);
+  --mageforge-color-cyan-alpha-12: rgba(var(--mageforge-color-cyan-rgb), 0.12);
+  --mageforge-color-cyan-alpha-30: rgba(var(--mageforge-color-cyan-rgb), 0.3);
   --mageforge-color-fuchsia-alpha-15: rgba(
     var(--mageforge-color-fuchsia-rgb),
     0.15
@@ -89,53 +149,106 @@
     var(--mageforge-color-fuchsia-rgb),
     0.3
   );
+  --mageforge-color-neutral-alpha-12: rgba(
+    var(--mageforge-color-slate-400-rgb),
+    0.12
+  );
+  --mageforge-color-neutral-alpha-24: rgba(
+    var(--mageforge-color-slate-400-rgb),
+    0.24
+  );
 
-  /* Audit group colors */
+  /* Audit Group Accent Colors */
   --mageforge-group-color-wcag: var(--mageforge-color-purple);
   --mageforge-group-color-html-quality: var(--mageforge-color-blue);
   --mageforge-group-color-performance: var(--mageforge-color-orange);
   --mageforge-group-color-seo: var(--mageforge-color-teal);
   --mageforge-group-color-structured-data: var(--mageforge-color-fuchsia);
 
-  /* Backgrounds */
-  --mageforge-bg-dark: rgba(var(--mageforge-color-slate-950-rgb), 0.98);
-  --mageforge-bg-dark-alt: rgba(var(--mageforge-color-slate-900-rgb), 0.98);
-  --mageforge-border-color: rgba(var(--mageforge-color-slate-400-rgb), 0.15);
-  --mageforge-surface-glass: rgba(var(--mageforge-color-white-rgb), 0.05);
-  --mageforge-surface-glass-hover: rgba(var(--mageforge-color-white-rgb), 0.08);
-  --mageforge-border-glass: rgba(var(--mageforge-color-white-rgb), 0.1);
+  /* Semantic Surfaces (Dark Theme Default — Linear / Vercel DevTools aesthetic) */
+  --mageforge-bg-dark: rgba(var(--mageforge-color-slate-950-rgb), 0.96);
+  --mageforge-bg-dark-alt: rgba(var(--mageforge-color-slate-900-rgb), 0.96);
+  --mageforge-surface-panel: #0b0f19;
+  --mageforge-surface-sidebar: #080b12;
+  --mageforge-surface-card: rgba(var(--mageforge-color-white-rgb), 0.035);
+  --mageforge-surface-card-hover: rgba(var(--mageforge-color-white-rgb), 0.065);
+  --mageforge-surface-elevated: #111827;
+  --mageforge-surface-input: rgba(var(--mageforge-color-black-rgb), 0.35);
+  --mageforge-surface-code: rgba(var(--mageforge-color-black-rgb), 0.32);
+  --mageforge-surface-glass: rgba(var(--mageforge-color-white-rgb), 0.045);
+  --mageforge-surface-glass-hover: rgba(
+    var(--mageforge-color-white-rgb),
+    0.085
+  );
+
+  /* Semantic Typography Colors */
+  --mageforge-text-primary: #f8fafc;
+  --mageforge-text-secondary: #cbd5e1;
+  --mageforge-text-muted: #94a3b8;
+  --mageforge-text-subtle: #64748b;
+  --mageforge-text-on-accent: #ffffff;
+
+  /* Semantic Borders */
+  --mageforge-border-color: rgba(var(--mageforge-color-white-rgb), 0.08);
+  --mageforge-border-glass: rgba(var(--mageforge-color-white-rgb), 0.12);
+  --mageforge-border-strong: rgba(var(--mageforge-color-white-rgb), 0.18);
+
+  /* Dock Pill Tokens (always dark obsidian glass for high contrast over any shop) */
+  --mageforge-dock-bg: rgba(var(--mageforge-color-slate-950-rgb), 0.92);
+  --mageforge-dock-border: rgba(var(--mageforge-color-white-rgb), 0.12);
+  --mageforge-dock-item-hover: rgba(var(--mageforge-color-white-rgb), 0.09);
+  --mageforge-dock-text: #f1f5f9;
+  --mageforge-dock-muted: #94a3b8;
 
   /* Shadows */
-  --mageforge-shadow-sm: rgba(var(--mageforge-color-black-rgb), 0.2);
-  --mageforge-shadow-md: rgba(var(--mageforge-color-black-rgb), 0.3);
-  --mageforge-shadow-lg: rgba(var(--mageforge-color-black-rgb), 0.4);
-  --mageforge-shadow-glow: rgba(var(--mageforge-color-white-rgb), 0.05);
+  --mageforge-shadow-sm: rgba(var(--mageforge-color-black-rgb), 0.22);
+  --mageforge-shadow-md: rgba(var(--mageforge-color-black-rgb), 0.36);
+  --mageforge-shadow-lg: rgba(var(--mageforge-color-black-rgb), 0.52);
+  --mageforge-shadow-panel:
+    0 24px 48px -12px var(--mageforge-shadow-lg),
+    0 8px 20px -6px var(--mageforge-shadow-md),
+    0 0 0 1px var(--mageforge-border-color);
+  --mageforge-shadow-dock:
+    0 12px 28px -6px rgba(var(--mageforge-color-black-rgb), 0.5),
+    0 4px 10px -2px rgba(var(--mageforge-color-black-rgb), 0.32),
+    inset 0 1px 0 rgba(var(--mageforge-color-white-rgb), 0.08);
 
-  /* Burger button */
-  --mageforge-burger-bg: rgba(var(--mageforge-color-slate-950-rgb), 0.85);
-  --mageforge-burger-bg-hover: rgba(var(--mageforge-color-slate-900-rgb), 0.95);
+  /* Controls */
+  --mageforge-burger-bg: var(--mageforge-dock-bg);
+  --mageforge-burger-bg-hover: var(--mageforge-dock-item-hover);
+  --mageforge-toggle-bg-off: rgba(var(--mageforge-color-white-rgb), 0.16);
+  --mageforge-toggle-bg-off-light: rgba(var(--mageforge-color-black-rgb), 0.16);
+  --mageforge-focus-ring: var(--mageforge-color-blue);
 
-  /* Toggle switch */
-  --mageforge-toggle-bg-off: rgba(var(--mageforge-color-white-rgb), 0.15);
-  --mageforge-toggle-bg-off-light: rgba(var(--mageforge-color-black-rgb), 0.15);
-
-  /* Brand gradients */
+  /* Accents & Gradients */
   --gradient-brand: linear-gradient(
-    43deg,
+    135deg,
     var(--mageforge-color-blue) 0%,
-    var(--mageforge-color-pink) 50%,
-    var(--mageforge-color-amber) 100%
+    var(--mageforge-color-blue-dark) 100%
   );
   --gradient-brand-hover: linear-gradient(
-    43deg,
-    var(--mageforge-color-blue) 0%,
-    var(--mageforge-color-pink) 70%,
-    var(--mageforge-color-amber) 100%
+    135deg,
+    var(--mageforge-color-blue-light) 0%,
+    var(--mageforge-color-blue) 100%
   );
 
+  /* Radii */
+  --mageforge-radius-xs: 4px;
+  --mageforge-radius-sm: 6px;
+  --mageforge-radius-md: 8px;
+  --mageforge-radius-lg: 12px;
+  --mageforge-radius-xl: 14px;
+  --mageforge-radius-pill: 999px;
+
   /* Scrollbar */
-  --mageforge-scrollbar-width: 4px;
+  --mageforge-scrollbar-width: 5px;
   --mageforge-scrollbar-bg: transparent;
-  --mageforge-scrollbar-thumb-bg: var(--mageforge-color-blue);
-  --mageforge-scrollbar-thumb-hover-bg: var(--mageforge-color-blue-alpha-35);
+  --mageforge-scrollbar-thumb-bg: rgba(
+    var(--mageforge-color-slate-400-rgb),
+    0.28
+  );
+  --mageforge-scrollbar-thumb-hover-bg: rgba(
+    var(--mageforge-color-slate-400-rgb),
+    0.48
+  );
 }

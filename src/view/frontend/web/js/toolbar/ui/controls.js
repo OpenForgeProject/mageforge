@@ -1,8 +1,5 @@
 /**
- * MageForge Toolbar – Menu lifecycle and focus trap
- *
- * toggleMenu / openMenu / closeMenu / destroyToolbar
- * _getFocusableEls / _trapFocus / _releaseFocusTrap / setTheme / _resolveInitialTheme
+ * MageForge DevTools – Panel lifecycle, focus management & user preferences
  */
 
 export const controls = {
@@ -10,12 +7,19 @@ export const controls = {
     this.menuOpen ? this.closeMenu() : this.openMenu();
   },
 
-  openMenu() {
+  openMenu(targetTab = null) {
+    if (targetTab) {
+      this.switchTab(targetTab);
+    } else if (this.activeTab === "blocks") {
+      this.refreshBlocksList();
+    }
     this.menuOpen = true;
     this.menu.classList.add("mageforge-menu-open");
     this.burgerButton.classList.add("mageforge-active");
     this.burgerButton.setAttribute("aria-expanded", "true");
-    this._trapFocus();
+    if (this.panelMode !== "docked") {
+      this._trapFocus();
+    }
   },
 
   closeMenu() {
@@ -24,7 +28,11 @@ export const controls = {
     this.burgerButton.classList.remove("mageforge-active");
     this.burgerButton.setAttribute("aria-expanded", "false");
     this._releaseFocusTrap();
-    this.burgerButton?.focus();
+    window.dispatchEvent(
+      new CustomEvent("mageforge:toolbar:preview-element", {
+        detail: { element: null },
+      }),
+    );
   },
 
   /**
@@ -33,17 +41,19 @@ export const controls = {
    * @returns {HTMLElement[]}
    */
   _getFocusableEls() {
+    if (!this.menu) return [];
     return Array.from(
       this.menu.querySelectorAll(
-        'button:not([disabled]):not([tabindex="-1"]), [href]:not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])',
+        'button:not([disabled]):not([tabindex="-1"]), [href]:not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])',
       ),
     ).filter((el) => !el.closest("[hidden]"));
   },
 
   /**
-   * Trap keyboard focus inside the menu and close on Escape.
+   * Trap keyboard focus inside the floating menu and close on Escape.
    */
   _trapFocus() {
+    this._releaseFocusTrap();
     this._focusTrapHandler = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -60,16 +70,12 @@ export const controls = {
           e.preventDefault();
           last.focus();
         }
-      } else {
-        if (document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
+      } else if (document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
       }
     };
     this.menu.addEventListener("keydown", this._focusTrapHandler);
-    const focusable = this._getFocusableEls();
-    if (focusable.length) focusable[0].focus();
   },
 
   /**
@@ -88,21 +94,26 @@ export const controls = {
       this._outsideClickHandler = null;
     }
     this._releaseFocusTrap();
-    if (this.container?.parentNode)
+    if (this.container?.parentNode) {
       this.container.parentNode.removeChild(this.container);
+    }
     this.container = null;
+    this.dock = null;
     this.menu = null;
     this.burgerButton = null;
     this.runAllButton = null;
     this.resetButton = null;
     this._exportBtnRow = null;
     this._themeToggleGroup = null;
+    this._dockModeBtn = null;
+    this._dockScorePillEl = null;
+    this._dockBlocksCountEl = null;
+    this.dockClearBtn = null;
     this.menuOpen = false;
   },
 
   /**
-   * Resolve the initial theme: the user's stored choice wins over the
-   * configured default from the data-theme attribute.
+   * Resolve initial colour theme: stored preference -> admin attribute -> dark.
    *
    * @returns {'dark'|'auto'|'light'}
    */
@@ -118,7 +129,48 @@ export const controls = {
   },
 
   /**
-   * Apply a colour theme to the toolbar container.
+   * Resolve initial panel layout mode: stored preference -> floating.
+   *
+   * @returns {'floating'|'docked'}
+   */
+  _resolveInitialPanelMode() {
+    try {
+      const stored = localStorage.getItem("mageforge-panel-mode");
+      if (stored === "docked" || stored === "floating") return stored;
+    } catch (_) {}
+    return "floating";
+  },
+
+  /**
+   * Resolve initial dock corner: stored preference -> admin attribute -> bottom-left.
+   *
+   * @returns {string}
+   */
+  _resolveInitialPosition() {
+    const valid = ["bottom-left", "bottom-right", "top-left", "top-right"];
+    try {
+      const stored = localStorage.getItem("mageforge-position");
+      if (stored && valid.includes(stored)) return stored;
+    } catch (_) {}
+    const configured = this.$el?.getAttribute("data-position");
+    return valid.includes(configured) ? configured : "bottom-left";
+  },
+
+  /**
+   * Resolve initial button label visibility: stored preference -> admin attribute.
+   *
+   * @returns {boolean}
+   */
+  _resolveInitialShowLabels() {
+    try {
+      const stored = localStorage.getItem("mageforge-show-labels");
+      if (stored === "0" || stored === "1") return stored === "1";
+    } catch (_) {}
+    return this.$el?.getAttribute("data-show-labels") !== "0";
+  },
+
+  /**
+   * Apply colour theme to Toolbar and sync to Inspector.
    *
    * @param {'dark'|'auto'|'light'} theme
    */
@@ -129,6 +181,87 @@ export const controls = {
     } catch (_) {}
     if (this.container) this.container.setAttribute("data-theme", theme);
     this._updateThemeToggle();
+    window.dispatchEvent(
+      new CustomEvent("mageforge:toolbar:theme-change", {
+        detail: { theme },
+      }),
+    );
+  },
+
+  /**
+   * Apply panel layout mode ('floating' popover vs 'docked' right sidebar).
+   *
+   * @param {'floating'|'docked'} mode
+   */
+  setPanelMode(mode) {
+    this.panelMode = mode === "docked" ? "docked" : "floating";
+    try {
+      localStorage.setItem("mageforge-panel-mode", this.panelMode);
+    } catch (_) {}
+    if (this.container) {
+      this.container.setAttribute("data-panel-mode", this.panelMode);
+    }
+    if (this._dockModeBtn) {
+      const isDocked = this.panelMode === "docked";
+      this._dockModeBtn.setAttribute("aria-pressed", String(isDocked));
+      this._dockModeBtn.title = isDocked
+        ? "Switch to floating popover"
+        : "Dock panel to right side";
+    }
+    this._syncSegmentedGroup("[data-setting-panel-mode]", this.panelMode);
+    if (this.menuOpen) {
+      if (this.panelMode === "docked") this._releaseFocusTrap();
+      else this._trapFocus();
+    }
+  },
+
+  /**
+   * Apply dock corner position.
+   *
+   * @param {string} position
+   */
+  setDockPosition(position) {
+    this.currentPosition = position;
+    try {
+      localStorage.setItem("mageforge-position", position);
+    } catch (_) {}
+    if (this.container) {
+      this.container.setAttribute("data-position", position);
+    }
+    this._syncSegmentedGroup("[data-setting-position]", position);
+  },
+
+  /**
+   * Toggle text labels on the floating dock buttons.
+   *
+   * @param {boolean} show
+   */
+  setShowLabels(show) {
+    this.showLabels = Boolean(show);
+    try {
+      localStorage.setItem(
+        "mageforge-show-labels",
+        this.showLabels ? "1" : "0",
+      );
+    } catch (_) {}
+    if (this.container) {
+      this.container.classList.toggle(
+        "mageforge-toolbar--no-labels",
+        !this.showLabels,
+      );
+    }
+    this._syncSegmentedGroup(
+      "[data-setting-labels]",
+      this.showLabels ? "1" : "0",
+    );
+  },
+
+  _syncSegmentedGroup(selector, activeVal) {
+    const group = this.menu?.querySelector(selector);
+    if (!group) return;
+    group.querySelectorAll(".mageforge-segmented-btn").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.value === activeVal));
+    });
   },
 
   /**
@@ -142,5 +275,17 @@ export const controls = {
         const active = btn.dataset.themeValue === this.currentTheme;
         btn.setAttribute("aria-pressed", String(active));
       });
+  },
+
+  /**
+   * Show or hide the 1-click Clear Highlights button on the floating dock.
+   */
+  _updateDockClearState() {
+    if (!this.dockClearBtn) return;
+    const hasActive =
+      this.activeAudits.size > 0 ||
+      Boolean(this._inspectorActive) ||
+      Boolean(this._inspectorPinned);
+    this.dockClearBtn.hidden = !hasActive;
   },
 };

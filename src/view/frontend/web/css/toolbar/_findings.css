@@ -1,24 +1,17 @@
 /**
- * MageForge Toolbar - Findings List
+ * MageForge DevTools - Findings List
  *
- * Expandable sub-list rendered beneath an active audit item.
- * Each row shows the affected element's CSS selector and scrolls
- * to that element on click.
+ * Expandable sub-list beneath active audit items with Locate + Inspect actions.
  *
  * @package OpenForgeProject\MageForge
  * @license GPL-3.0
  */
 
-/* ============================================================================
-   Container
-   ========================================================================== */
-
 .mageforge-audit-findings {
   display: none;
   width: 100%;
-  padding: 2px 0;
+  padding: 4px 0 0 40px;
   pointer-events: none;
-  margin-left: 36px;
 }
 
 .mageforge-audit-findings.mageforge-has-findings {
@@ -26,162 +19,152 @@
   pointer-events: auto;
 }
 
-/* ============================================================================
-   Findings toggle button
-   ========================================================================== */
-
 .mageforge-findings-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  margin: 4px 0 2px 10px;
-  padding: 3px 10px;
-  background: none;
-  border: 1px solid rgba(var(--mageforge-color-slate-400-rgb), 0.2);
-  border-radius: 6px;
-
+  gap: 5px;
+  margin: 2px 0 4px;
+  padding: 4px 9px;
+  background: var(--mageforge-surface-glass);
+  border: 1px solid var(--mageforge-border-glass);
+  border-radius: var(--mageforge-radius-sm);
+  color: var(--mageforge-text-secondary);
   font-family: var(--mageforge-font-family);
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
   transition:
-    color 0.15s ease,
-    border-color 0.15s ease,
-    background 0.15s ease;
+    color 0.14s ease,
+    border-color 0.14s ease,
+    background 0.14s ease;
 }
 
 .mageforge-toolbar-menu-item.mageforge-active--error
   .mageforge-findings-toggle {
   color: var(--mageforge-color-red);
-  border-color: var(--mageforge-color-red);
+  border-color: var(--mageforge-color-red-alpha-35);
 }
+
 .mageforge-toolbar-menu-item.mageforge-active--warning
   .mageforge-findings-toggle {
   color: var(--mageforge-color-amber);
-  border-color: var(--mageforge-color-amber);
+  border-color: var(--mageforge-color-amber-alpha-35);
 }
 
 .mageforge-findings-toggle:hover {
-  color: var(--mageforge-color-white);
-  border-color: rgba(var(--mageforge-color-slate-400-rgb), 0.45);
+  color: var(--mageforge-text-primary);
+  border-color: var(--mageforge-border-strong);
   background: var(--mageforge-surface-glass-hover);
 }
 
 .mageforge-findings-toggle:focus-visible {
-  outline: 2px solid var(--mageforge-color-blue);
+  outline: 2px solid var(--mageforge-focus-ring);
   outline-offset: 2px;
 }
 
 .mageforge-findings-chevron {
   flex-shrink: 0;
-  transition: transform 0.2s ease;
+  transition: transform 0.18s ease;
 }
 
 .mageforge-audit-findings.mageforge-findings-open .mageforge-findings-chevron {
   transform: rotate(180deg);
 }
 
-/* ── Findings list (hidden until open) ── */
-
 .mageforge-findings-list {
   display: none;
-  padding-top: 2px;
-  padding-bottom: 8px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .mageforge-audit-findings.mageforge-findings-open .mageforge-findings-list {
-  display: block;
+  display: flex;
 }
-
-/* ============================================================================
-   Finding row
-   ========================================================================== */
 
 .mageforge-audit-finding {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 8px 4px 14px;
+  padding: 5px 8px;
   cursor: pointer;
-  border-radius: 4px;
+  border-radius: var(--mageforge-radius-xs);
+  background: var(--mageforge-surface-code);
+  border: 1px solid transparent;
   transition:
-    background 0.1s ease,
-    color 0.1s ease;
+    background 0.12s ease,
+    border-color 0.12s ease;
 }
 
 .mageforge-audit-finding:hover {
   background: var(--mageforge-surface-glass-hover);
+  border-color: var(--mageforge-border-glass);
 }
 
-/* ── Tree connector ── */
-
 .mageforge-finding-tree {
-  font-family: ui-monospace, "Cascadia Code", "Menlo", monospace;
+  font-family: var(--mageforge-font-mono);
   font-size: 11px;
-  color: rgba(var(--mageforge-color-slate-400-rgb), 0.35);
+  color: var(--mageforge-text-subtle);
   flex-shrink: 0;
   user-select: none;
   line-height: 1;
 }
 
-/* ── Element selector ── */
-
 .mageforge-finding-selector {
   flex: 1;
-  font-family: ui-monospace, "Cascadia Code", "Menlo", monospace;
+  font-family: var(--mageforge-font-mono);
   font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--mageforge-color-slate-400);
-  transition: color 0.1s ease;
+  color: var(--mageforge-text-secondary);
 }
-
-.mageforge-audit-finding:hover .mageforge-finding-selector {
-  color: var(--mageforge-color-white);
-}
-
-/* Error / warning tint */
 
 .mageforge-audit-finding--error .mageforge-finding-selector {
-  color: rgba(var(--mageforge-color-red-rgb), 0.75);
+  color: var(--mageforge-color-red);
 }
 
 .mageforge-audit-finding--warning .mageforge-finding-selector {
-  color: rgba(var(--mageforge-color-amber-rgb), 0.75);
+  color: var(--mageforge-color-amber);
 }
 
-.mageforge-audit-finding--error:hover .mageforge-finding-selector,
-.mageforge-audit-finding--warning:hover .mageforge-finding-selector {
-  color: var(--mageforge-color-white);
+.mageforge-finding-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
-/* ── Inline action hint (e.g. "Add alt text") ── */
-
-.mageforge-finding-action {
+.mageforge-finding-action,
+.mageforge-finding-inspect-btn {
   font-family: var(--mageforge-font-family);
   font-size: 10px;
-  font-weight: 500;
-  color: var(--mageforge-color-blue);
-  background: rgba(var(--mageforge-color-blue-rgb), 0.12);
-  padding: 2px 7px;
-  border-radius: 4px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: var(--mageforge-radius-xs);
   white-space: nowrap;
   flex-shrink: 0;
-  opacity: 0;
-  transition: opacity 0.1s ease;
 }
 
-.mageforge-audit-finding:hover .mageforge-finding-action {
-  opacity: 1;
+.mageforge-finding-action {
+  color: var(--mageforge-color-blue);
+  background: var(--mageforge-color-blue-alpha-12);
 }
 
-/* ============================================================================
-   Flash highlight applied to the target element on scroll-jump
-   ========================================================================== */
+.mageforge-finding-inspect-btn {
+  color: var(--mageforge-color-cyan);
+  background: var(--mageforge-color-cyan-alpha-12);
+  border: 1px solid var(--mageforge-color-cyan-alpha-30);
+}
+
+.mageforge-finding-inspect-btn:hover {
+  background: var(--mageforge-color-cyan);
+  color: var(--mageforge-color-slate-950);
+}
 
 .mageforge-finding-flash {
-  outline: 2px dashed #ef4444 !important;
+  outline: 2px dashed var(--mageforge-color-red) !important;
   outline-offset: 3px !important;
   border-radius: 2px;
 }
