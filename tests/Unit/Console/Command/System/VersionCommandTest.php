@@ -104,13 +104,27 @@ class VersionCommandTest extends TestCase
         $command = $this->createCommand([new Response(200, [], '{"tag_name": "v1.3.0"}')]);
 
         $tester = new CommandTester($command);
-        $exitCode = $tester->execute(['--format' => 'json']);
+        $exitCode = $tester->execute(['--format' => 'json'], ['capture_stderr_separately' => true]);
 
         $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertStringNotContainsString('Version Information', $tester->getErrorOutput());
         $this->assertSame(
             ['module_version' => '1.2.3', 'latest_version' => 'v1.3.0', 'update_available' => true],
             json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR),
         );
+    }
+
+    public function testJsonOutputIgnoresVPrefixWhenComparingVersions(): void
+    {
+        $this->fileDriver->method('fileGetContents')->willReturn('{"version": "v1.3.0"}');
+        $command = $this->createCommand([new Response(200, [], '{"tag_name": "v1.3.0"}')]);
+
+        $tester = new CommandTester($command);
+        $tester->execute(['--json' => true]);
+
+        /** @var array<string, mixed> $json */
+        $json = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertFalse($json['update_available']);
     }
 
     public function testJsonOutputUsesNullForUnknownVersions(): void

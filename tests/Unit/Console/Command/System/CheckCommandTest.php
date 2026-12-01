@@ -109,12 +109,16 @@ class CheckCommandTest extends TestCase
         $this->givenHttpResponses([self::NODE_LTS_URL => [200, self::NODE_LTS_BODY]]);
 
         $tester = new CommandTester($this->createCommand());
-        $exitCode = $tester->execute(['--format' => 'json']);
+        $exitCode = $tester->execute(['--format' => 'json'], ['capture_stderr_separately' => true]);
 
         $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertStringNotContainsString('System Components', $tester->getErrorOutput());
         /** @var array<string, array<string, mixed>> $json */
         $json = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
         $this->assertSame(PHP_VERSION, $json['php']['version']);
+        $this->assertSame(ini_get('memory_limit'), $json['php']['memory_limit']);
+        $this->assertArrayHasKey('type', $json['database']);
+        $this->assertSame('10.6.18-MariaDB', $json['database']['version']);
         $this->assertSame(
             ['version' => '20.11.0', 'latest_lts' => '22.13.0', 'outdated' => true],
             $json['node'],

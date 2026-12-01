@@ -62,9 +62,10 @@ class ListCommandTest extends TestCase
         $this->themeList->method('getAllThemes')->willReturn(['frontend/Vendor/theme' => $theme]);
 
         $tester = new CommandTester($this->command);
-        $exitCode = $tester->execute(['--format' => 'json']);
+        $exitCode = $tester->execute(['--format' => 'json'], ['capture_stderr_separately' => true]);
 
         $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertStringNotContainsString('Available Themes', $tester->getErrorOutput());
         /** @var array<int, array<string, mixed>> $json */
         $json = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
         $this->assertSame('Vendor/theme', $json[0]['code']);

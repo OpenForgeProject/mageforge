@@ -326,8 +326,8 @@ class BuildCommand extends AbstractCommand
         $duration = microtime(true) - $startTime;
         if ($this->isJsonOutput()) {
             $this->writeJson([
-                'success' => $failedCount === 0 && $failedCodes === [],
-                'duration_seconds' => round($duration, 2),
+                'success' => $failedCodes === [],
+                'duration_seconds' => $this->roundSeconds($duration),
                 'built' => array_map(static fn(array $entry): array => [
                     'theme' => $entry['theme'],
                     'builder' => $entry['builder'],

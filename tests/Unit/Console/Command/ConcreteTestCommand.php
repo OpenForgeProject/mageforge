@@ -133,6 +133,16 @@ class ConcreteTestCommand extends AbstractCommand
     }
 
     /**
+     * Exposes the protected roundSeconds().
+     *
+     * @param float $seconds
+     */
+    public function callRoundSeconds(float $seconds): float
+    {
+        return $this->roundSeconds($seconds);
+    }
+
+    /**
      * Exposes the protected isVerbose().
      *
      * @param OutputInterface $output

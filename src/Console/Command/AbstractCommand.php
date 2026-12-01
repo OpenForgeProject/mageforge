@@ -49,9 +49,9 @@ abstract class AbstractCommand extends Command
     private bool $jsonWritten = false;
 
     /**
-     * @var OutputInterface|null Real standard output, kept separate from $io which logs to stderr in JSON mode
+     * @var OutputInterface Real standard output, kept separate from $io which logs to stderr in JSON mode
      */
-    private ?OutputInterface $stdout = null;
+    private OutputInterface $stdout;
 
     /**
      * @var array<string, string|null>
@@ -91,7 +91,6 @@ abstract class AbstractCommand extends Command
     {
         $this->stdout = $output;
         $this->jsonWritten = false;
-        $this->jsonOutput = false;
 
         $format = $this->resolveFormat($input);
         if ($format === null) {
@@ -162,7 +161,7 @@ abstract class AbstractCommand extends Command
      */
     protected function writeJson(mixed $data): void
     {
-        $this->stdout?->writeln(
+        $this->stdout->writeln(
             json_encode(
                 $data,
                 JSON_PRETTY_PRINT
@@ -174,6 +173,17 @@ abstract class AbstractCommand extends Command
             OutputInterface::OUTPUT_RAW,
         );
         $this->jsonWritten = true;
+    }
+
+    /**
+     * Round a duration for JSON output
+     *
+     * @param float $seconds
+     * @return float
+     */
+    protected function roundSeconds(float $seconds): float
+    {
+        return round($seconds, 2);
     }
 
     /**

@@ -212,6 +212,8 @@ class UpdateCommandTest extends TestCase
         /** @var array<string, mixed> $json */
         $json = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
         $this->assertTrue($json['dry_run']);
+        $this->assertGreaterThanOrEqual(0, $json['duration_seconds']);
+        $this->assertLessThan(60, $json['duration_seconds']);
         $this->assertSame(['Vendor/one'], $json['updated']);
         $this->assertSame(['Vendor/two'], $json['skipped']);
         $this->assertSame(['Vendor/three'], $json['failed']);
@@ -243,9 +245,10 @@ class UpdateCommandTest extends TestCase
         $exitCode = $tester->execute(['--json' => true]);
 
         $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
-        /** @var array<string, string> $json */
-        $json = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
-        $this->assertArrayHasKey('error', $json);
+        $this->assertSame(
+            ['error' => 'No themes specified. Pass one or more theme codes, e.g. Magento/luma.'],
+            json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR),
+        );
     }
 
     private function createCommand(

@@ -389,19 +389,19 @@ class ObsoleteCommand extends AbstractCommand
     /**
      * Convert the findings to a JSON-serialisable list
      *
-     * @param ObsoleteOverride[] $findings
-     * @return array<int, array<string, mixed>>
+     * @param list<ObsoleteOverride> $findings
+     * @return list<array<string, mixed>>
      */
     private function toArray(array $findings): array
     {
-        return array_values(array_map(fn(ObsoleteOverride $finding): array => [
+        return array_map(fn(ObsoleteOverride $finding): array => [
             'theme' => $finding->getThemeCode(),
             'template' => $finding->getTemplateId(),
             'file' => $this->toRelativePath($finding->getFile()),
             'reason' => $finding->getReason()->value,
             'details' => $finding->getDetails(),
             'safe_to_delete' => $finding->isSafeToDelete(),
-        ], $findings));
+        ], $findings);
     }
 
     /**

@@ -377,10 +377,9 @@ class CompatibilityCheckCommand extends AbstractCommand
 
         $hyvaVersion = $this->hyvaVersionDetector->getVersion();
         $tailwind4Results = null;
-        $tailwind4Errors = 0;
+        $tailwind4Check = null;
         if ($tailwind4 || $hyvaVersion !== null) {
             $tailwind4Check = $this->tailwind4Checker->check($thirdPartyOnly, $excludeVendor);
-            $tailwind4Errors = $tailwind4Check['errors'];
             $tailwind4Results = $this->tailwind4ToArray($tailwind4Check, $hyvaVersion);
         }
 
@@ -390,7 +389,9 @@ class CompatibilityCheckCommand extends AbstractCommand
             'tailwind4' => $tailwind4Results,
         ]);
 
-        return $results['summary']['criticalIssues'] > 0 || $tailwind4Errors > 0
+        $hasTailwind4Errors = $tailwind4Check !== null && $tailwind4Check['errors'] > 0;
+
+        return $results['summary']['criticalIssues'] > 0 || $hasTailwind4Errors
             ? Cli::RETURN_FAILURE
             : Cli::RETURN_SUCCESS;
     }

@@ -99,6 +99,34 @@ class AbstractCommandTest extends TestCase
         $this->assertStringContainsString("Invalid format 'xml'", $tester->getDisplay());
     }
 
+    public function testJsonOutputKeepsUnicodeAndSubstitutesInvalidUtf8(): void
+    {
+        $this->command->setJsonPayload(['text' => "caf\u{E9} \xB1"]);
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['--format' => 'json']);
+
+        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertStringContainsString("\"caf\u{E9} \u{FFFD}\"", $tester->getDisplay());
+    }
+
+    public function testJsonModeIsNeverInteractive(): void
+    {
+        $output = $this->createStub(OutputInterface::class);
+        $output->method('isDecorated')->willReturn(true);
+        $this->command->setRealTtyAvailable(true);
+        $this->assertTrue($this->command->callIsInteractiveTerminal($output));
+
+        (new CommandTester($this->command))->execute(['--format' => 'json']);
+
+        $this->assertFalse($this->command->callIsInteractiveTerminal($output));
+    }
+
+    public function testRoundSecondsRoundsToTwoDecimals(): void
+    {
+        $this->assertSame(1.23, $this->command->callRoundSeconds(1.23456));
+        $this->assertSame(1.24, $this->command->callRoundSeconds(1.2351));
+    }
+
     public function testJsonShortcutDoesNotBypassFormatValidation(): void
     {
         $tester = new CommandTester($this->command);

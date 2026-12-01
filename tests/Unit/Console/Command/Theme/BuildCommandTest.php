@@ -330,6 +330,8 @@ class BuildCommandTest extends TestCase
         /** @var array<string, mixed> $json */
         $json = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
         $this->assertFalse($json['success']);
+        $this->assertGreaterThanOrEqual(0, $json['duration_seconds']);
+        $this->assertLessThan(60, $json['duration_seconds']);
         $this->assertSame(
             [['theme' => 'Vendor/ok', 'builder' => 'tailwind', 'hyva_version' => null]],
             $json['built'],
@@ -357,9 +359,60 @@ class BuildCommandTest extends TestCase
         $exitCode = $tester->execute(['--json' => true]);
 
         $this->assertSame(Command::FAILURE, $exitCode);
-        /** @var array<string, string> $json */
+        $this->assertSame(
+            ['error' => 'No themes specified. Pass one or more theme codes, e.g. Magento/luma.'],
+            json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR),
+        );
+    }
+
+    public function testJsonOutputReportsSuccessWhenAllThemesBuild(): void
+    {
+        $this->themePath->method('getPath')->willReturn('/p/theme');
+        $builder = $this->createNamedBuilder('tailwind');
+        $builder->method('build')->willReturn(true);
+        $this->builderPool->method('getBuilder')->willReturn($builder);
+
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['themeCodes' => ['Vendor/ok'], '--format' => 'json']);
+
+        $this->assertSame(Command::SUCCESS, $exitCode);
+        /** @var array<string, mixed> $json */
         $json = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
-        $this->assertArrayHasKey('error', $json);
+        $this->assertTrue($json['success']);
+        $this->assertSame([], $json['failed']);
+    }
+
+    public function testJsonOutputReportsFailureWhenOnlySomeRequestedThemesAreInvalid(): void
+    {
+        $this->themePath->method('getPath')->willReturnCallback(
+            static fn(string $code): ?string => $code === 'Vendor/missing' ? null : '/p/' . $code,
+        );
+        $builder = $this->createNamedBuilder('tailwind');
+        $builder->method('build')->willReturn(true);
+        $this->builderPool->method('getBuilder')->willReturn($builder);
+
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['themeCodes' => ['Vendor/ok', 'Vendor/missing'], '--format' => 'json']);
+
+        $this->assertSame(Command::FAILURE, $exitCode);
+        /** @var array<string, mixed> $json */
+        $json = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertFalse($json['success']);
+        $this->assertSame(['Vendor/missing'], $json['failed']);
+    }
+
+    public function testJsonOutputReportsErrorWhenNoRequestedThemeIsValid(): void
+    {
+        $this->themePath->method('getPath')->willReturn(null);
+
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['themeCodes' => ['Vendor/missing'], '--format' => 'json']);
+
+        $this->assertSame(Command::FAILURE, $exitCode);
+        $this->assertSame(
+            ['error' => 'No valid themes found: Vendor/missing'],
+            json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR),
+        );
     }
 
     private function createNamedBuilder(string $name): BuilderInterface&Stub

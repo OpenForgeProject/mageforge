@@ -97,7 +97,7 @@ class UpdateCommand extends AbstractCommand
         if ($this->isJsonOutput()) {
             $this->writeJson([
                 'dry_run' => $dryRun,
-                'duration_seconds' => round($duration, 2),
+                'duration_seconds' => $this->roundSeconds($duration),
                 'updated' => $updatedThemes,
                 'skipped' => $skippedThemes,
                 'failed' => $failedThemes,
