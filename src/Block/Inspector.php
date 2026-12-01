@@ -17,15 +17,24 @@ use Magento\Framework\View\Element\Template\Context;
 use OpenForgeProject\MageForge\Model\Config\Inspector as InspectorConfig;
 use OpenForgeProject\MageForge\Model\ThemeList;
 use OpenForgeProject\MageForge\Service\DeveloperAccessChecker;
+use OpenForgeProject\MageForge\Service\Inspector\HostPathDetector;
 use OpenForgeProject\MageForge\Service\Inspector\OverrideTokenManager;
 
 /**
  * Block for MageForge Inspector
  *
  * Only renders inspector assets when in developer mode, enabled in config, and from allowed IP
+ *
+ * @phpstan-import-type DetectedHostPaths from HostPathDetector
  */
 class Inspector extends Template
 {
+    /**
+     * @var array<string, string>|null
+     * @phpstan-var DetectedHostPaths|null
+     */
+    private ?array $detectedHostPaths = null;
+
     /**
      * @param Context $context
      * @param State $state
@@ -36,6 +45,7 @@ class Inspector extends Template
      * @param ComponentRegistrarInterface $componentRegistrar
      * @param DirectoryList $directoryList
      * @param DesignInterface $design
+     * @param HostPathDetector $hostPathDetector
      * @param array $data
      * @phpstan-param array<string, mixed> $data
      */
@@ -49,6 +59,7 @@ class Inspector extends Template
         private readonly ComponentRegistrarInterface $componentRegistrar,
         private readonly DirectoryList $directoryList,
         private readonly DesignInterface $design,
+        private readonly HostPathDetector $hostPathDetector,
         array $data = [],
     ) {
         parent::__construct($context, $data);
@@ -234,6 +245,41 @@ class Inspector extends Template
     public function getMagentoRoot(): string
     {
         return rtrim(str_replace('\\', '/', $this->directoryList->getRoot()), '/');
+    }
+
+    /**
+     * Get auto-detected host Magento root path from DDEV/container mounts when available
+     *
+     * @return string
+     */
+    public function getDetectedHostRoot(): string
+    {
+        return $this->getDetectedHostPaths()['hostRoot'];
+    }
+
+    /**
+     * Get auto-detected external container=host bind-mount mappings when available
+     *
+     * @return string
+     */
+    public function getDetectedExternalMappings(): string
+    {
+        return $this->getDetectedHostPaths()['externalMappings'];
+    }
+
+    /**
+     * Memoize container mount path detection per block instance
+     *
+     * @return array<string, string>
+     * @phpstan-return DetectedHostPaths
+     */
+    private function getDetectedHostPaths(): array
+    {
+        if ($this->detectedHostPaths === null) {
+            $this->detectedHostPaths = $this->hostPathDetector->detect();
+        }
+
+        return $this->detectedHostPaths;
     }
 
     /**

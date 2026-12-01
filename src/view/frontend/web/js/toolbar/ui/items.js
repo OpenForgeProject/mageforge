@@ -43,12 +43,17 @@ export const itemMethods = {
     item.querySelector(".mageforge-toolbar-menu-desc").textContent =
       description;
 
-    // Findings list – populated by setAuditFindings(); events never bubble to the toggle
+    // Findings list – stop activation keys from toggling the parent audit item,
+    // while allowing Escape and Tab to reach panel-level focus management.
     const findings = document.createElement("div");
     findings.className = "mageforge-audit-findings";
     findings.addEventListener("click", (e) => e.stopPropagation());
-    findings.addEventListener("keydown", (e) => e.stopPropagation());
-    findings.addEventListener("keyup", (e) => e.stopPropagation());
+    findings.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+    });
+    findings.addEventListener("keyup", (e) => {
+      if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+    });
     item.appendChild(findings);
 
     item.onclick = (e) => {
@@ -154,13 +159,38 @@ export const itemMethods = {
         selectorEl.setAttribute("title", selectorStr);
         selectorEl.textContent = selectorStr;
 
+        const actionsWrap = document.createElement("span");
+        actionsWrap.className = "mageforge-finding-actions";
+
         const actionEl = document.createElement("span");
         actionEl.className = "mageforge-finding-action";
-        actionEl.textContent = action;
+        actionEl.textContent =
+          action === "Show affected element" ? "Locate" : action;
+
+        const inspectBtn = document.createElement("button");
+        inspectBtn.type = "button";
+        inspectBtn.className = "mageforge-finding-inspect-btn";
+        inspectBtn.textContent = "Inspect";
+        inspectBtn.title = "Inspect Magento block & template for this element";
+        inspectBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          window.dispatchEvent(
+            new CustomEvent("mageforge:toolbar:inspect-element", {
+              detail: {
+                element: el,
+                scrollIntoView: true,
+                openPanel: true,
+              },
+            }),
+          );
+        });
+
+        actionsWrap.appendChild(actionEl);
+        actionsWrap.appendChild(inspectBtn);
 
         row.appendChild(treeEl);
         row.appendChild(selectorEl);
-        row.appendChild(actionEl);
+        row.appendChild(actionsWrap);
 
         row.addEventListener("click", (e) => {
           e.stopPropagation();
@@ -210,6 +240,13 @@ export const itemMethods = {
     this.updateHomeSummary();
     this.updateExportButton();
     this._updateResetAllButton();
+    if (typeof this._updateDockClearState === "function") {
+      this._updateDockClearState();
+    }
+    const groupKey = item.dataset.groupKey;
+    if (groupKey && typeof this._applyGroupAuditFilter === "function") {
+      this._applyGroupAuditFilter(groupKey);
+    }
   },
 
   /** No-op – retained for compatibility. */
@@ -285,6 +322,10 @@ export const itemMethods = {
       row.appendChild(labelEl);
 
       if (groupKey) {
+        row.onclick = (e) => {
+          e.stopPropagation();
+          this.switchTab(groupKey);
+        };
         const groupLabel =
           this.getAuditGroups().find((g) => g.key === groupKey)?.label ??
           groupKey;

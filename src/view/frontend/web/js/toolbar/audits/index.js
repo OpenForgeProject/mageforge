@@ -31,6 +31,7 @@ import imagesWithoutLazyLoad from "./images-without-lazy-load.js";
 import inlineEventHandlers from "./inline-event-handlers.js";
 import inputsWithoutLabel from "./inputs-without-label.js";
 import lowContrastText from "./low-contrast-text.js";
+import mainThreadBlockers from "./main-thread-blockers.js";
 import missingLandmarks from "./missing-landmarks.js";
 import multipleH1 from "./multiple-h1.js";
 import nestedInteractive from "./nested-interactive.js";
@@ -77,6 +78,7 @@ export const audits = [
   { ...imagesWithoutDimensions, group: "performance" },
   { ...imagesWithoutLazyLoad, group: "performance" },
   { ...renderBlockingScripts, group: "performance" },
+  { ...mainThreadBlockers, group: "performance" },
   { ...seoMissingTitle, group: "seo" },
   { ...seoMissingMetaDescription, group: "seo" },
   { ...seoMissingCanonical, group: "seo" },

@@ -1,5 +1,5 @@
 /**
- * MageForge Toolbar - Standalone audit toolbar.
+ * MageForge Toolbar – Unified DevTools Dock & Audit Center.
  */
 
 import { matchesShortcut } from "./shortcut-parser.js";
@@ -8,9 +8,6 @@ import { auditMethods } from "./toolbar/audits.js";
 
 function _registerMageforgeToolbar() {
   Alpine.data("mageforgeToolbar", () => ({
-    // ====================================================================
-    // State
-    // ====================================================================
     menuOpen: false,
 
     /** @type {Set<string>} Keys of currently active audits */
@@ -23,22 +20,41 @@ function _registerMageforgeToolbar() {
     container: null,
 
     /** @type {HTMLDivElement|null} */
+    dock: null,
+
+    /** @type {HTMLButtonElement|null} */
     burgerButton: null,
 
     /** @type {HTMLDivElement|null} */
     menu: null,
 
-    /** @type {HTMLDivElement|null} */
+    /** @type {HTMLButtonElement|null} */
     runAllButton: null,
 
-    /** @type {HTMLDivElement|null} */
+    /** @type {HTMLButtonElement|null} */
     resetButton: null,
 
     /** @type {'dark'|'auto'|'light'} Active colour scheme */
     currentTheme: "dark",
 
-    /** @type {Function|null} Global keydown handler for keyboard shortcuts */
+    /** @type {'floating'|'docked'} Panel layout mode */
+    panelMode: "floating",
+
+    /** @type {string} Active dock corner position */
+    currentPosition: "bottom-left",
+
+    /** @type {boolean} Whether dock text labels are shown */
+    showLabels: true,
+
+    /** @type {boolean} Synced inspector states */
+    _inspectorActive: false,
+    _inspectorPinned: false,
+
+    /** @type {Function|null} */
     _keyboardShortcutHandler: null,
+    _openPanelHandler: null,
+    _inspectorSyncHandler: null,
+    _ideSettingsSyncHandler: null,
 
     /** @type {boolean} Whether keyboard shortcuts are enabled */
     keyboardShortcutsEnabled: true,
@@ -46,22 +62,30 @@ function _registerMageforgeToolbar() {
     /** @type {string} Configured keyboard shortcut for toggling all audits */
     shortcut: "Ctrl+Shift+A",
 
-    /** @type {Map<string, 'success'|'warning'|'error'>} In-memory audit badge status (avoids DOM reads in score calc) */
+    /** @type {Map<string, 'success'|'warning'|'error'>} */
     _auditStatus: new Map(),
-
-    // ====================================================================
-    // Lifecycle
-    // ====================================================================
 
     init() {
       this.createToolbar();
+      this.initProfilerSubscription();
       this.setTheme(this._resolveInitialTheme());
+      this.setPanelMode(this._resolveInitialPanelMode());
+      this.setDockPosition(this._resolveInitialPosition());
+      this.setShowLabels(this._resolveInitialShowLabels());
+
       this.keyboardShortcutsEnabled =
         this.$el?.getAttribute("data-keyboard-shortcuts-enabled") !== "0";
       this.shortcut = this.$el?.getAttribute("data-shortcut") || "Ctrl+Shift+A";
 
-      // Global keyboard shortcut for toggling all audits
       this._keyboardShortcutHandler = (e) => {
+        if (e.key === "Escape" && this.menuOpen && !this._inspectorActive) {
+          e.preventDefault();
+          const shouldRestore =
+            this.panelMode !== "docked" ||
+            Boolean(this.menu?.contains(document.activeElement));
+          this.closeMenu(shouldRestore);
+          return;
+        }
         if (!this.keyboardShortcutsEnabled) return;
         if (matchesShortcut(e, this.shortcut)) {
           e.preventDefault();
@@ -69,6 +93,37 @@ function _registerMageforgeToolbar() {
         }
       };
       document.addEventListener("keydown", this._keyboardShortcutHandler);
+
+      // Listen for Inspector requesting to open a specific DevTools tab
+      this._openPanelHandler = (e) => {
+        const tab = e.detail?.tab || "inspector";
+        this.openMenu(tab);
+      };
+      window.addEventListener(
+        "mageforge:inspector:open-panel",
+        this._openPanelHandler,
+      );
+
+      // Sync picker/pinned state for Dock Clear button & outside-click guard
+      this._inspectorSyncHandler = (e) => {
+        this._inspectorActive = Boolean(e.detail?.active);
+        this._inspectorPinned = Boolean(e.detail?.pinned);
+        this._updateDockClearState();
+      };
+      window.addEventListener(
+        "mageforge:toolbar:inspector-state",
+        this._inspectorSyncHandler,
+      );
+
+      // Keep Settings IDE card synced when edited inline inside Inspector
+      this._ideSettingsSyncHandler = (e) => {
+        if (e.detail?.source === "settings") return;
+        this.syncSettingsIdeControls(e.detail);
+      };
+      window.addEventListener(
+        "mageforge:toolbar:ide-settings-updated",
+        this._ideSettingsSyncHandler,
+      );
     },
 
     destroy() {
@@ -76,23 +131,38 @@ function _registerMageforgeToolbar() {
         document.removeEventListener("keydown", this._keyboardShortcutHandler);
         this._keyboardShortcutHandler = null;
       }
+      if (this._openPanelHandler) {
+        window.removeEventListener(
+          "mageforge:inspector:open-panel",
+          this._openPanelHandler,
+        );
+        this._openPanelHandler = null;
+      }
+      if (this._inspectorSyncHandler) {
+        window.removeEventListener(
+          "mageforge:toolbar:inspector-state",
+          this._inspectorSyncHandler,
+        );
+        this._inspectorSyncHandler = null;
+      }
+      if (this._ideSettingsSyncHandler) {
+        window.removeEventListener(
+          "mageforge:toolbar:ide-settings-updated",
+          this._ideSettingsSyncHandler,
+        );
+        this._ideSettingsSyncHandler = null;
+      }
+      this.destroyProfilerSubscription();
       this.deactivateAllAudits();
       this.activeAudits.clear();
       this.destroyToolbar();
     },
-
-    // ====================================================================
-    // Mixins
-    // ====================================================================
 
     ...uiMethods,
     ...auditMethods,
   }));
 }
 
-// re-initialise any [x-data="mageforgeToolbar"] elements that Alpine skipped
-// because the component was not yet registered at that point.
-// Otherwise, register on alpine:init which fires before Alpine processes the DOM.
 if (typeof Alpine !== "undefined") {
   _registerMageforgeToolbar();
   document

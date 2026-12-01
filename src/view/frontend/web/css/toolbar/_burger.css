@@ -1,15 +1,16 @@
 /**
- * MageForge Toolbar - Burger Button
+ * MageForge DevTools -Unified Floating Dock Bar
  *
- * Styles for the main toolbar toggle button.
+ * Single sleek obsidian-glass capsule housing:
+ *   1. MageForge main panel toggle
+ *   2. Live Inspector element picker button
+ *   3. Page Blocks Explorer quick button
+ *   4. Health Score pill
+ *   5. Quick Clear Highlights action (shown when audits/selection active)
  *
  * @package OpenForgeProject\MageForge
  * @license GPL-3.0
  */
-
-/* ============================================================================
-   Toolbar Container
-   ========================================================================== */
 
 .mageforge-toolbar {
   position: fixed;
@@ -17,71 +18,179 @@
   left: 16px;
   display: flex;
   align-items: center;
-  gap: 8px;
   z-index: 9999998;
   pointer-events: auto;
 }
 
-/* ============================================================================
-   Burger Button
-   ========================================================================== */
+.mageforge-toolbar-dock {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--mageforge-dock-bg);
+  border: 1px solid var(--mageforge-dock-border);
+  border-radius: var(--mageforge-radius-pill);
+  box-shadow: var(--mageforge-shadow-dock);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
 
-.mageforge-toolbar-burger {
-  height: 36px;
-  padding: 0 10px 0 8px;
-  background: var(--mageforge-burger-bg);
-  color: var(--mageforge-color-white);
+.mageforge-dock-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--mageforge-dock-border);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+/* Shared Dock Button Base */
+.mageforge-toolbar-burger,
+.mageforge-dock-btn,
+.mageforge-inspector-float-button {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--mageforge-radius-pill);
+  background: transparent;
   border: none;
-  border-radius: 5px;
-  cursor: pointer;
-  display: flex;
-  flex-direction: row;
+  color: var(--mageforge-dock-text);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  box-shadow:
-    0 4px 12px var(--mageforge-shadow-md),
-    0 2px 4px var(--mageforge-shadow-sm);
+  gap: 6px;
+  cursor: pointer;
+  font-family: var(--mageforge-font-family);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    transform 0.15s ease;
   flex-shrink: 0;
-  background-image: var(--gradient-brand);
+  user-select: none;
 }
 
-.mageforge-toolbar-burger:hover {
-  background: var(--mageforge-burger-bg-hover);
-  transform: translateY(-2px);
-  box-shadow:
-    0 8px 20px var(--mageforge-shadow-lg),
-    0 4px 8px var(--mageforge-shadow-md);
-  background-image: var(--gradient-brand-hover);
+.mageforge-toolbar-burger {
+  padding-left: 8px;
+  font-weight: 600;
 }
 
-.mageforge-toolbar-burger:active {
-  transform: translateY(0);
+.mageforge-toolbar-burger:hover,
+.mageforge-dock-btn:hover,
+.mageforge-inspector-float-button:hover {
+  background: var(--mageforge-dock-item-hover);
+  color: var(--mageforge-color-white);
 }
 
+.mageforge-toolbar-burger:focus-visible,
+.mageforge-dock-btn:focus-visible,
+.mageforge-inspector-float-button:focus-visible {
+  outline: 2px solid var(--mageforge-focus-ring);
+  outline-offset: 2px;
+}
+
+/* Active states on Dock */
 .mageforge-toolbar-burger.mageforge-active {
-  background: var(--mageforge-color-green);
+  background: var(--mageforge-color-blue-alpha-25);
+  color: var(--mageforge-color-white);
+}
+
+.mageforge-dock-btn.mageforge-active {
+  background: var(--mageforge-color-blue-alpha-15);
+  color: var(--mageforge-color-blue-light);
+}
+
+.mageforge-inspector-float-button.mageforge-active {
+  background: var(--mageforge-color-blue);
+  color: var(--mageforge-color-white);
+}
+
+.mageforge-inspector-float-button.mageforge-pinned:not(.mageforge-active) {
+  background: var(--mageforge-color-cyan-alpha-12);
+  color: var(--mageforge-color-cyan);
 }
 
 .mageforge-toolbar-burger-logo {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
 
-.mageforge-toolbar-burger-label {
+.mageforge-toolbar-burger-logo svg {
+  width: 16px;
+  height: 18px;
+}
+
+.mageforge-toolbar-burger-label,
+.mageforge-dock-btn-label,
+.mageforge-inspector-float-button .mageforge-dock-btn-label {
   font-family: var(--mageforge-font-family);
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  color: var(--mageforge-color-white);
-  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  color: inherit;
   line-height: 1;
 }
 
+.mageforge-toolbar-burger-label {
+  font-weight: 600;
+}
+
+/* Compact Dock Counter / Score Pills */
+.mageforge-dock-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--mageforge-radius-pill);
+  font-family: var(--mageforge-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  background: var(--mageforge-dock-item-hover);
+  color: var(--mageforge-dock-muted);
+}
+
+.mageforge-dock-pill--good {
+  background: var(--mageforge-color-green-alpha-15);
+  color: var(--mageforge-color-green);
+}
+
+.mageforge-dock-pill--mid {
+  background: var(--mageforge-color-amber-alpha-15);
+  color: var(--mageforge-color-amber);
+}
+
+.mageforge-dock-pill--low {
+  background: var(--mageforge-color-red-alpha-15);
+  color: var(--mageforge-color-red);
+}
+
+/* Quick Clear button on Dock */
+.mageforge-dock-btn--clear {
+  padding: 0 7px;
+  color: var(--mageforge-color-amber);
+}
+
+.mageforge-dock-btn--clear:hover {
+  background: var(--mageforge-color-red-alpha-15);
+  color: var(--mageforge-color-red-light);
+}
+
+/* Icon-only Dock mode (admin setting or user preference) */
 .mageforge-toolbar--no-labels .mageforge-toolbar-burger-label,
-.mageforge-toolbar--no-labels .mageforge-inspector-float-button span {
+.mageforge-toolbar--no-labels .mageforge-dock-btn-label,
+.mageforge-toolbar--no-labels
+  .mageforge-inspector-float-button
+  span:not(.mageforge-dock-pill) {
   display: none;
+}
+
+.mageforge-toolbar--no-labels .mageforge-toolbar-burger,
+.mageforge-toolbar--no-labels .mageforge-dock-btn,
+.mageforge-toolbar--no-labels .mageforge-inspector-float-button {
+  padding: 0 8px;
 }

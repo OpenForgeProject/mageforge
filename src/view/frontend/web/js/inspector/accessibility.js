@@ -55,12 +55,12 @@ export const accessibilityMethods = {
     // Alt Text (for images): false = attribute missing, "" = decorative image
     if (a11yData.altText !== null) {
       let altStatus = a11yData.altText;
-      let altColor = "#34d399";
+      let altColor = "green";
       if (a11yData.altText === false) {
-        altStatus = "⚠️ Missing";
-        altColor = "#ef4444";
+        altStatus = "Missing alt attribute";
+        altColor = "red";
       } else if (a11yData.altText === "") {
-        altStatus = "Empty (decorative)";
+        altStatus = 'Empty (decorative alt="")';
       }
       container.appendChild(
         this.createInfoSection("Alt Text", altStatus, altColor),
@@ -78,30 +78,35 @@ export const accessibilityMethods = {
     // Tabindex
     if (a11yData.tabindex !== null) {
       container.appendChild(
-        this.createInfoSection("Tab Index", a11yData.tabindex, "#fb923c"),
+        this.createInfoSection("Tab Index", a11yData.tabindex, "orange"),
       );
     }
 
+    const stateGrid = document.createElement("div");
+    stateGrid.className = "mageforge-meta-grid";
+
     // Focusable State
-    const focusableText = a11yData.isFocusable ? "✅ Yes" : "❌ No";
-    const focusableColor = a11yData.isFocusable ? "#34d399" : "#94a3b8";
-    container.appendChild(
+    const focusableText = a11yData.isFocusable ? "Yes" : "No";
+    const focusableColor = a11yData.isFocusable ? "green" : "gray";
+    stateGrid.appendChild(
       this.createInfoSection("Focusable", focusableText, focusableColor),
     );
+
+    // Interactive Element
+    const interactiveText = a11yData.isInteractive ? "Yes" : "No";
+    const interactiveColor = a11yData.isInteractive ? "green" : "gray";
+    stateGrid.appendChild(
+      this.createInfoSection("Interactive", interactiveText, interactiveColor),
+    );
+
+    container.appendChild(stateGrid);
 
     // ARIA Hidden
     if (a11yData.ariaHidden) {
       container.appendChild(
-        this.createInfoSection("ARIA Hidden", a11yData.ariaHidden, "#ef4444"),
+        this.createInfoSection("ARIA Hidden", a11yData.ariaHidden, "red"),
       );
     }
-
-    // Interactive Element
-    const interactiveText = a11yData.isInteractive ? "✅ Yes" : "❌ No";
-    const interactiveColor = a11yData.isInteractive ? "#34d399" : "#94a3b8";
-    container.appendChild(
-      this.createInfoSection("Interactive", interactiveText, interactiveColor),
-    );
   },
 
   /**

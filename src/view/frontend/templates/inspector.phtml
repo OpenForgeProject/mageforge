@@ -83,6 +83,8 @@ $alpineBootstrap = <<<JS
      data-keyboard-shortcuts-enabled="<?= (int) $block->getKeyboardShortcutsEnabled() ?>"
      data-shortcut="<?= $escaper->escapeHtmlAttr($block->getInspectorShortcut()) ?>"
      data-magento-root="<?= $escaper->escapeHtmlAttr($block->getMagentoRoot()) ?>"
+     data-detected-host-root="<?= $escaper->escapeHtmlAttr($block->getDetectedHostRoot()) ?>"
+     data-detected-external-mappings="<?= $escaper->escapeHtmlAttr($block->getDetectedExternalMappings()) ?>"
      data-override-url="<?= $escaper->escapeUrl($block->getOverrideUrl()) ?>"
      data-override-token="<?= $escaper->escapeHtmlAttr($block->getOverrideToken()) ?>"
      data-active-theme="<?= $escaper->escapeHtmlAttr($block->getActiveThemeCode()) ?>"

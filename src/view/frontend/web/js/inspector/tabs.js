@@ -1,42 +1,53 @@
 /**
- * MageForge Inspector - Tab System & Structure Tab Rendering
+ * MageForge Inspector - Sub-Tab System & Structure Rendering (SVG-based)
  */
+
+const TAB_ICON_STRUCTURE =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>';
+
+const TAB_ICON_A11Y =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+
+const TAB_ICON_CACHE =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>';
+
+const TAB_ICON_VITALS =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>';
+
+const ICON_INHERITED =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 11 12 6 7 11"></polyline><line x1="12" y1="6" x2="12" y2="18"></line></svg>';
 
 export const tabsMethods = {
   /**
-   * Create tab system for inspector
+   * Create sub-tab bar and scrollable content region inside mount root.
    */
-  createTabSystem(data, element) {
-    // Tab container
+  createTabSystem(data, element, mountRoot = null) {
+    const targetMount = mountRoot || this.getUnifiedHost() || this.infoBadge;
+    if (!targetMount) return;
+
     const tabContainer = document.createElement("div");
     tabContainer.className = "mageforge-tabs-container";
 
-    // Tab header
     const tabHeader = document.createElement("div");
     tabHeader.className = "mageforge-tabs-header";
 
-    // Define tabs
     const tabs = [
-      { id: "structure", label: "Structure", icon: "🏰" },
-      { id: "accessibility", label: "Accessibility", icon: "♿" },
-      { id: "performance", label: "Cache", icon: "💾" },
-      { id: "core-web-vitals", label: "Core Web Vitals", icon: "🌐" },
+      { id: "structure", label: "Structure", icon: TAB_ICON_STRUCTURE },
+      { id: "accessibility", label: "Accessibility", icon: TAB_ICON_A11Y },
+      { id: "performance", label: "Cache", icon: TAB_ICON_CACHE },
+      { id: "core-web-vitals", label: "Web Vitals", icon: TAB_ICON_VITALS },
     ];
 
-    // Tab content container
     const tabContentContainer = document.createElement("div");
+    tabContentContainer.className = "mageforge-tab-content-scroll";
 
-    // Create tab buttons
     tabs.forEach((tab) => {
       const button = document.createElement("button");
       button.type = "button";
       button.className =
         "mageforge-tab-button" + (this.activeTab === tab.id ? " active" : "");
-
-      // Label text
-      const textSpan = document.createElement("span");
-      textSpan.textContent = tab.label;
-      button.appendChild(textSpan);
+      button.innerHTML = `${tab.icon}<span></span>`;
+      button.querySelector("span").textContent = tab.label;
 
       button.onclick = (e) => {
         e.preventDefault();
@@ -49,28 +60,25 @@ export const tabsMethods = {
 
     tabContainer.appendChild(tabHeader);
     tabContainer.appendChild(tabContentContainer);
-    this.infoBadge.appendChild(tabContainer);
+    targetMount.appendChild(tabContainer);
 
-    // Render initial tab content
     this.renderTabContent(this.activeTab, data, tabContentContainer, element);
   },
 
   /**
-   * Switch to different tab
+   * Switch active Inspector sub-tab.
    */
-  switchTab(tabId, data, element) {
+  switchTab(tabId, _data, element) {
     this.activeTab = tabId;
-
-    // Find the element to rebuild
     const targetElement =
-      element || this.hoveredElement || this.selectedElement;
+      element || this.selectedElement || this.hoveredElement;
     if (targetElement) {
-      this.buildBadgeContent(targetElement);
+      this.renderInspectorView(targetElement);
     }
   },
 
   /**
-   * Render content for specific tab
+   * Render content for active sub-tab.
    */
   renderTabContent(tabId, data, container, element) {
     container.innerHTML = "";
@@ -87,9 +95,10 @@ export const tabsMethods = {
   },
 
   /**
-   * Render Structure tab content
+   * Render Structure tab content.
    */
   renderStructureTab(data, container, element) {
+    const isDirectBlock = element?.hasAttribute?.("data-mageforge-id");
     const hasTemplateData = data.template || data.blockClass || data.module;
 
     if (!hasTemplateData) {
@@ -97,16 +106,28 @@ export const tabsMethods = {
       return;
     }
 
+    if (!isDirectBlock) {
+      const inheritanceNote = document.createElement("div");
+      inheritanceNote.className = "mageforge-inheritance-note";
+      inheritanceNote.innerHTML = `
+        <span>${ICON_INHERITED}</span>
+        <div>
+          <div style="font-weight: 600;">Rendered inside Parent Block</div>
+          <div class="mageforge-metric-subtext">Element <code class="mageforge-code-tag">&lt;${element.tagName.toLowerCase()}&gt;</code> belongs to the Magento block below.</div>
+        </div>
+      `;
+      container.appendChild(inheritanceNote);
+    }
+
     this.renderStructureSections(data, container, element);
   },
 
   /**
-   * Render structure tab when element has no direct template data
+   * Walk up DOM to find nearest parent Magento block if direct data is absent.
    */
   renderStructureWithParentData(container, element) {
-    // Try to find parent element with block data
-    let parent = element.parentElement;
-    let maxDepth = 10;
+    let parent = element?.parentElement;
+    let maxDepth = 12;
 
     while (parent && maxDepth > 0) {
       const parentBlock = this.findBlockForElement(parent);
@@ -121,12 +142,8 @@ export const tabsMethods = {
     this.renderNoTemplateData(container, element);
   },
 
-  /**
-   * Render inherited structure from parent element
-   */
   renderInheritedStructure(container, element, parentBlock) {
     const src = parentBlock.data || {};
-
     const parentData = {
       template: src.template || "",
       block: src.block || "",
@@ -142,81 +159,81 @@ export const tabsMethods = {
       cmsBlockId: src.cmsBlockId || "",
     };
 
-    // Inheritance note
     const inheritanceNote = document.createElement("div");
     inheritanceNote.className = "mageforge-inheritance-note";
     inheritanceNote.innerHTML = `
-            <span style="font-size: 14px;">⬆️</span>
-            <div>
-                <div style="font-weight: 600; margin-bottom: 2px;">Inherited from Parent</div>
-                <div style="color: #fcd34d; font-size: 10px;">This &lt;${element.tagName.toLowerCase()}&gt; element is inside a Magento block</div>
-            </div>
-        `;
+      <span>${ICON_INHERITED}</span>
+      <div>
+        <div style="font-weight: 600;">Inherited from Parent Block</div>
+        <div class="mageforge-metric-subtext">Element <code class="mageforge-code-tag">&lt;${element.tagName.toLowerCase()}&gt;</code> is rendered inside this Magento block.</div>
+      </div>
+    `;
     container.appendChild(inheritanceNote);
 
     this.renderStructureSections(parentData, container, element);
   },
 
-  /**
-   * Render "No Template Data" message
-   */
   renderNoTemplateData(container, element) {
     const noDataDiv = document.createElement("div");
     noDataDiv.className = "mageforge-no-data";
     noDataDiv.innerHTML = `
-            <div class="mageforge-no-data-icon">📋</div>
-            <div class="mageforge-no-data-title">No Template Data</div>
-            <div class="mageforge-no-data-desc">This element is not inside a Magento template block</div>
-            <div class="mageforge-no-data-meta">Element: <code class="mageforge-code-tag">&lt;${element.tagName.toLowerCase()}&gt;</code></div>
-        `;
+      <div class="mageforge-no-data-icon">${TAB_ICON_STRUCTURE}</div>
+      <div class="mageforge-no-data-title">No Magento Block Metadata</div>
+      <div class="mageforge-no-data-desc">This <code class="mageforge-code-tag">&lt;${element.tagName.toLowerCase()}&gt;</code> element lies outside instrumented Magento template blocks.</div>
+    `;
     container.appendChild(noDataDiv);
   },
 
   /**
-   * Render structure sections (template, block, module, etc.)
+   * Render Template IDE card + Block metadata grid.
    */
   renderStructureSections(data, container, element) {
-    // Template section with Open in IDE & 1-Click Override controls
     if (data.template && typeof this.createTemplateSection === "function") {
       container.appendChild(this.createTemplateSection(data, element));
-    } else {
+    } else if (data.template) {
       container.appendChild(
-        this.createInfoSection("Template", data.template, "#60a5fa"),
+        this.createInfoSection("Template", data.template, "blue"),
       );
     }
 
-    // Block section
-    container.appendChild(
-      this.createInfoSection("Block", data.blockClass, "#a78bfa"),
-    );
-
-    // Optional sections
-    if (data.blockAlias) {
+    if (data.blockClass) {
       container.appendChild(
-        this.createInfoSection("Block Name", data.blockAlias, "#34d399"),
+        this.createInfoSection("Block Class", data.blockClass, "purple"),
+      );
+    }
+
+    // Secondary metadata in a crisp 2-column grid when multiple fields exist
+    const secondary = [];
+    if (data.module) {
+      secondary.push(this.createInfoSection("Module", data.module, "amber"));
+    }
+    if (data.blockAlias) {
+      secondary.push(
+        this.createInfoSection("Layout Alias", data.blockAlias, "green"),
       );
     }
     if (data.parentBlock) {
-      container.appendChild(
-        this.createInfoSection("Parent Block", data.parentBlock, "#fb923c"),
+      secondary.push(
+        this.createInfoSection("Parent Block", data.parentBlock, "orange"),
       );
     }
+    if (data.cmsBlockId) {
+      secondary.push(
+        this.createInfoSection("CMS Block ID", data.cmsBlockId, "purple"),
+      );
+    }
+
+    if (secondary.length > 0) {
+      const grid = document.createElement("div");
+      grid.className = "mageforge-meta-grid";
+      secondary.forEach((sec) => grid.appendChild(sec));
+      container.appendChild(grid);
+    }
+
     if (data.viewModel) {
       container.appendChild(
-        this.createInfoSection("ViewModel", data.viewModel, "#22d3ee"),
+        this.createInfoSection("ViewModel", data.viewModel, "cyan"),
       );
     }
-
-    // CMS Block identifier (only for Magento_Cms blocks with PageBuilder content)
-    if (data.cmsBlockId) {
-      container.appendChild(
-        this.createInfoSection("CMS Block", data.cmsBlockId, "#f472b6"),
-      );
-    }
-
-    // Module section
-    container.appendChild(
-      this.createInfoSection("Module", data.module, "#fbbf24"),
-    );
   },
 };

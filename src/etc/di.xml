@@ -102,4 +102,11 @@
                   <argument name="nodePackageManager" xsi:type="object">OpenForgeProject\MageForge\Service\NodePackageManager</argument>
             </arguments>
       </type>
+
+      <!-- Configure HostPathDetector Service -->
+      <type name="OpenForgeProject\MageForge\Service\Inspector\HostPathDetector">
+            <arguments>
+                  <argument name="fileDriver" xsi:type="object">Magento\Framework\Filesystem\Driver\File</argument>
+            </arguments>
+      </type>
 </config>

@@ -5,6 +5,18 @@
 const IDE_STORAGE_KEY = "mageforge_inspector_ide_settings";
 const THEME_STORAGE_KEY = "mageforge_inspector_target_theme";
 
+const ICON_IDE_GEAR =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>';
+
+const ICON_IDE_EXTERNAL =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7"></path><polyline points="7 7 17 7 17 17"></polyline></svg>';
+
+const ICON_IDE_BOLT =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>';
+
+const ICON_IDE_CHECK =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+
 const CONTAINER_PATH_PREFIXES = [
   "/var/www",
   "/srv/",
@@ -88,6 +100,12 @@ export const ideMethods = {
     this.magentoRoot = (
       this.$el?.getAttribute("data-magento-root") || ""
     ).replace(/\/+$/, "");
+    this.detectedHostRoot = (
+      this.$el?.getAttribute("data-detected-host-root") || ""
+    ).replace(/\/+$/, "");
+    this.detectedExternalMappings = (
+      this.$el?.getAttribute("data-detected-external-mappings") || ""
+    ).trim();
     this.overrideUrl = this.$el?.getAttribute("data-override-url") || "";
     this.overrideToken = this.$el?.getAttribute("data-override-token") || "";
     this.activeThemeCode = this.$el?.getAttribute("data-active-theme") || "";
@@ -118,13 +136,13 @@ export const ideMethods = {
   },
 
   /**
-   * Load persisted IDE preferences from localStorage
+   * Load persisted IDE preferences from localStorage, falling back to auto-detected DDEV/container mounts
    */
   loadIdeSettings() {
     const defaults = {
       editor: "phpstorm",
-      hostRoot: "",
-      externalMappings: "",
+      hostRoot: this.detectedHostRoot || "",
+      externalMappings: this.detectedExternalMappings || "",
       customUrlPattern: "phpstorm://open?file={file}&line={line}",
     };
 
@@ -135,7 +153,13 @@ export const ideMethods = {
       const parsed = JSON.parse(stored);
       if (!parsed || typeof parsed !== "object") return defaults;
 
-      return this.normalizeIdeSettings(parsed, defaults);
+      const normalized = this.normalizeIdeSettings(parsed, defaults);
+      return {
+        ...normalized,
+        hostRoot: normalized.hostRoot || defaults.hostRoot,
+        externalMappings:
+          normalized.externalMappings || defaults.externalMappings,
+      };
     } catch {
       return defaults;
     }
@@ -180,6 +204,12 @@ export const ideMethods = {
     } catch {
       // Ignore storage quota / private mode failures; keep in-memory state
     }
+
+    window.dispatchEvent(
+      new CustomEvent("mageforge:toolbar:ide-settings-updated", {
+        detail: { source: "inspector", ideSettings: this.ideSettings },
+      }),
+    );
   },
 
   /**
@@ -223,6 +253,11 @@ export const ideMethods = {
     } catch {
       // Ignore sessionStorage errors
     }
+    window.dispatchEvent(
+      new CustomEvent("mageforge:toolbar:ide-settings-updated", {
+        detail: { source: "inspector", selectedTheme: themeCode },
+      }),
+    );
   },
 
   /**
@@ -261,10 +296,35 @@ export const ideMethods = {
   },
 
   /**
-   * Map an external container path using configured container=host prefixes when available
+   * Combine explicit external mappings with the Magento container->host root mapping,
+   * sorted by longest container prefix first so specific submounts beat ancestor mounts.
+   */
+  getEffectiveContainerMappings() {
+    const mappings = this.parseExternalPathMappings();
+    const serverRoot = (this.magentoRoot || "")
+      .replace(/\\/g, "/")
+      .replace(/\/+$/, "");
+    const hostRoot = (this.ideSettings?.hostRoot || "")
+      .replace(/\\/g, "/")
+      .replace(/\/+$/, "");
+
+    if (
+      serverRoot &&
+      hostRoot &&
+      this.isServerContainerPath() &&
+      !mappings.some((m) => m.from === serverRoot)
+    ) {
+      mappings.push({ from: serverRoot, to: hostRoot });
+    }
+
+    return mappings.sort((a, b) => b.from.length - a.from.length);
+  },
+
+  /**
+   * Map a container path using the most specific configured container=host prefix
    */
   applyExternalPathMapping(normalizedPath) {
-    for (const { from, to } of this.parseExternalPathMappings()) {
+    for (const { from, to } of this.getEffectiveContainerMappings()) {
       if (normalizedPath === from) return to;
       if (normalizedPath.startsWith(`${from}/`)) {
         return `${to}${normalizedPath.slice(from.length)}`;
@@ -280,6 +340,23 @@ export const ideMethods = {
     const normalized = (templatePath || "").replace(/\\/g, "/").trim();
     if (!normalized) {
       return { resolvedPath: "", unmappedReason: null, focusSelector: null };
+    }
+
+    const containerCandidate = isAbsolutePath(normalized)
+      ? normalized
+      : this.magentoRoot
+        ? `${this.magentoRoot}/${normalized.replace(/^\/+/, "")}`
+        : "";
+
+    if (containerCandidate) {
+      const subMountMapped = this.applyExternalPathMapping(containerCandidate);
+      if (subMountMapped) {
+        return {
+          resolvedPath: subMountMapped,
+          unmappedReason: null,
+          focusSelector: null,
+        };
+      }
     }
 
     const rootPrefix = this.magentoRoot ? `${this.magentoRoot}/` : "";
@@ -444,20 +521,19 @@ export const ideMethods = {
   },
 
   /**
-   * Return the element currently displayed in the active Inspector badge, if any
+   * Return the element currently displayed in the active Inspector view, if any
    */
   getDisplayedBadgeElement() {
-    if (
-      !this.isOpen ||
-      !this.infoBadge ||
-      this.infoBadge.style.display === "none"
-    ) {
+    if (!this.isOpen && !this.isPinned) {
       return null;
     }
+    const host =
+      (typeof this.getUnifiedHost === "function" && this.getUnifiedHost()) ||
+      this.infoBadge;
     return (
       this.selectedElement ||
       this.hoveredElement ||
-      this.infoBadge._currentElement ||
+      host?._currentElement ||
       null
     );
   },
@@ -591,10 +667,13 @@ export const ideMethods = {
 
     this.buildBadgeContent(target);
 
-    if (this.ideSettingsOpen && this.pendingIdeOpenPath && this.infoBadge) {
+    const mount =
+      (typeof this.getUnifiedHost === "function" && this.getUnifiedHost()) ||
+      this.infoBadge;
+    if (this.ideSettingsOpen && this.pendingIdeOpenPath && mount) {
       const selector =
         this.pendingIdeFocusSelector || ".mageforge-ide-host-input";
-      const inputEl = this.infoBadge.querySelector(selector);
+      const inputEl = mount.querySelector(selector);
       if (inputEl) {
         inputEl.focus();
       }
@@ -685,7 +764,8 @@ export const ideMethods = {
     settingsBtn.className =
       "mageforge-ide-settings-toggle" + (this.ideSettingsOpen ? " active" : "");
     settingsBtn.title = "Configure IDE & Host Path (saved in browser)";
-    settingsBtn.textContent = `⚙ ${editorLabel}`;
+    settingsBtn.innerHTML = `${ICON_IDE_GEAR}<span></span>`;
+    settingsBtn.querySelector("span").textContent = editorLabel;
     settingsBtn.onclick = (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -746,7 +826,8 @@ export const ideMethods = {
     const openBtn = document.createElement("button");
     openBtn.type = "button";
     openBtn.className = "mageforge-ide-btn mageforge-ide-btn--open";
-    openBtn.textContent = `↗ Open in ${editorLabel}`;
+    openBtn.innerHTML = `${ICON_IDE_EXTERNAL}<span></span>`;
+    openBtn.querySelector("span").textContent = `Open in ${editorLabel}`;
     openBtn.title = `Open ${this.resolveHostFilePath(data.template)} in ${editorLabel}`;
     openBtn.onclick = (e) => {
       e.preventDefault();
@@ -856,14 +937,14 @@ export const ideMethods = {
     if (inSelectedTheme) {
       overrideBtn.disabled = true;
       overrideBtn.classList.add("is-overridden");
-      overrideBtn.textContent = "✓ Overridden";
+      overrideBtn.innerHTML = `${ICON_IDE_CHECK}<span>Overridden</span>`;
       overrideBtn.title = `Rendered from ${this.selectedOverrideTheme}`;
       return overrideBtn;
     }
 
     if (recordedOverridePath) {
       overrideBtn.classList.add("is-overridden");
-      overrideBtn.textContent = "↗ Open Override";
+      overrideBtn.innerHTML = `${ICON_IDE_EXTERNAL}<span>Open Override</span>`;
       overrideBtn.title = `Open ${this.resolveHostFilePath(recordedOverridePath)} in ${editorLabel}`;
       overrideBtn.onclick = (e) => {
         e.preventDefault();
@@ -874,7 +955,7 @@ export const ideMethods = {
       return overrideBtn;
     }
 
-    overrideBtn.textContent = "⚡ Override & Open";
+    overrideBtn.innerHTML = `${ICON_IDE_BOLT}<span>Override & Open</span>`;
     overrideBtn.title = `Copy template into ${this.selectedOverrideTheme}, clean caches, and open in ${editorLabel}`;
     overrideBtn.onclick = (e) => {
       e.preventDefault();
@@ -886,16 +967,28 @@ export const ideMethods = {
   },
 
   /**
-   * Create the copyable monospace path span matching createInfoSection behavior
+   * Create the copyable monospace path row matching createInfoSection behavior
    */
   createCopyableValueSpan(text) {
-    const textSpan = document.createElement("span");
-    textSpan.className = "mageforge-info-value";
-    textSpan.textContent = text;
-    textSpan.title = "Click to copy";
+    const valueBtn = document.createElement("div");
+    valueBtn.className = "mageforge-info-value";
+    valueBtn.setAttribute("role", "button");
+    valueBtn.setAttribute("tabindex", "0");
+    valueBtn.title = "Click to copy";
 
-    const originalText = text;
-    textSpan.onclick = (e) => {
+    const valueText = document.createElement("span");
+    valueText.className = "mageforge-info-value-text";
+    valueText.textContent = text;
+
+    const copyHint = document.createElement("span");
+    copyHint.className = "mageforge-info-copy-hint";
+    copyHint.textContent = "Copy";
+
+    valueBtn.appendChild(valueText);
+    valueBtn.appendChild(copyHint);
+
+    const originalText = String(text ?? "");
+    const performCopy = (e) => {
       e.preventDefault();
       e.stopPropagation();
 
@@ -903,22 +996,27 @@ export const ideMethods = {
         navigator.clipboard
           .writeText(originalText)
           .then(() => {
-            textSpan.textContent = "copied!";
-            textSpan.classList.add("copied");
+            copyHint.textContent = "Copied";
+            valueBtn.classList.add("copied");
             setTimeout(() => {
-              textSpan.textContent = originalText;
-              textSpan.classList.remove("copied");
-            }, 1500);
+              copyHint.textContent = "Copy";
+              valueBtn.classList.remove("copied");
+            }, 1400);
           })
           .catch(() => {
-            this.legacyCopy(originalText, textSpan);
+            this.legacyCopy(originalText, valueBtn, copyHint);
           });
       } else {
-        this.legacyCopy(originalText, textSpan);
+        this.legacyCopy(originalText, valueBtn, copyHint);
       }
     };
 
-    return textSpan;
+    valueBtn.onclick = performCopy;
+    valueBtn.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === " ") performCopy(e);
+    };
+
+    return valueBtn;
   },
 
   /**
@@ -1025,15 +1123,23 @@ export const ideMethods = {
 
     const hostHint = document.createElement("div");
     hostHint.className = "mageforge-ide-hint";
-    hostHint.textContent = this.magentoRoot
-      ? `Server BP: ${this.magentoRoot} — leave empty only if PHP runs directly on your host.`
-      : "Absolute path to your Magento root directory on your local machine.";
+    hostHint.textContent = this.buildHostRootHintText();
 
     hostField.appendChild(hostLabel);
     hostField.appendChild(hostInput);
     hostField.appendChild(hostHint);
 
     return { hostField, hostInput };
+  },
+
+  buildHostRootHintText() {
+    if (this.detectedHostRoot) {
+      return `Auto-detected from container mount: ${this.detectedHostRoot} (Server BP: ${this.magentoRoot})`;
+    }
+    if (this.magentoRoot) {
+      return `Server BP: ${this.magentoRoot} — leave empty only if PHP runs directly on your host.`;
+    }
+    return "Absolute path to your Magento root directory on your local machine.";
   },
 
   /**

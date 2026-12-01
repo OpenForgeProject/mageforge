@@ -16,6 +16,7 @@ use OpenForgeProject\MageForge\Block\Inspector;
 use OpenForgeProject\MageForge\Model\Config\Inspector as InspectorConfig;
 use OpenForgeProject\MageForge\Model\ThemeList;
 use OpenForgeProject\MageForge\Service\DeveloperAccessChecker;
+use OpenForgeProject\MageForge\Service\Inspector\HostPathDetector;
 use OpenForgeProject\MageForge\Service\Inspector\OverrideTokenManager;
 use OpenForgeProject\MageForge\Test\Unit\Service\TemplateOverride\FakeTheme;
 use PHPUnit\Framework\MockObject\Stub;
@@ -60,6 +61,10 @@ class InspectorTest extends TestCase
      */
     private Stub $design;
     /**
+     * @var HostPathDetector&Stub
+     */
+    private Stub $hostPathDetector;
+    /**
      * @var Inspector
      */
     private Inspector $block;
@@ -75,6 +80,7 @@ class InspectorTest extends TestCase
         $this->componentRegistrar = $this->createStub(ComponentRegistrarInterface::class);
         $this->directoryList = $this->createStub(DirectoryList::class);
         $this->design = $this->createStub(DesignInterface::class);
+        $this->hostPathDetector = $this->createStub(HostPathDetector::class);
 
         $this->block = $this->createBlock();
     }
@@ -87,6 +93,7 @@ class InspectorTest extends TestCase
         ?ComponentRegistrarInterface $componentRegistrar = null,
         ?DirectoryList $directoryList = null,
         ?DesignInterface $design = null,
+        ?HostPathDetector $hostPathDetector = null,
     ): Inspector {
         return new Inspector(
             $context ?? $this->context,
@@ -98,6 +105,7 @@ class InspectorTest extends TestCase
             $componentRegistrar ?? $this->componentRegistrar,
             $directoryList ?? $this->directoryList,
             $design ?? $this->design,
+            $hostPathDetector ?? $this->hostPathDetector,
         );
     }
 
@@ -337,5 +345,21 @@ class InspectorTest extends TestCase
             ['code' => 'Zurich/shop', 'path' => 'app/design/frontend/Zurich/shop', 'editable' => true],
             ['code' => 'Magento/luma', 'path' => 'vendor/magento/theme-frontend-luma', 'editable' => false],
         ], json_decode($json, true, 512, JSON_THROW_ON_ERROR));
+    }
+
+    public function testDetectedHostPathsMemoizeSingleDetectorCall(): void
+    {
+        $detector = $this->createMock(HostPathDetector::class);
+        $detector->expects($this->once())
+            ->method('detect')
+            ->willReturn([
+                'hostRoot' => '/Users/dev/mageforge/magento',
+                'externalMappings' => '/var/www/packages=/Users/dev/packages',
+            ]);
+
+        $block = $this->createBlock(hostPathDetector: $detector);
+
+        $this->assertSame('/Users/dev/mageforge/magento', $block->getDetectedHostRoot());
+        $this->assertSame('/var/www/packages=/Users/dev/packages', $block->getDetectedExternalMappings());
     }
 }

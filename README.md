@@ -86,16 +86,17 @@ See [Commands Reference](./docs/commands_reference.md) for the full command list
 
 ## Frontend Inspector
 
-The MageForge Inspector lets you inspect Magento blocks, templates, and performance metrics directly in your browser.
+MageForge includes a unified in-browser DevTools dock and panel (strictly CSS-isolated from storefront styles across Luma, Hyvä, and custom themes) for auditing pages and inspecting Magento blocks, templates, cache telemetry, and Web Vitals.
 
 **Features:**
 
-- Template paths, block classes, and module names
-- 1-click **Open in IDE** (PhpStorm, VS Code, Cursor, Zed, Sublime Text, or custom URL) with browser-saved Docker/DDEV host path mapping
-- 1-click **Override & Open** directly into any editable `app/design/frontend` theme, including automatic cache cleaning
-- PHP render times and cache status (lifetime, tags)
-- Web Vitals: LCP, CLS, INP per element
-- Accessibility checks: ARIA roles, contrast ratios, alt text
+- **Unified DevTools Dock & Panel** — Switch between a floating popover and a docked right-hand sidebar drawer in Dark, Light, or Auto colour schemes
+- **Interactive Element Inspector** — Compact non-intrusive Hover-HUD on storefront elements, interactive layout/DOM breadcrumbs, and `↑` / `↓` parent/child stepping
+- **Page Block & Template Explorer** — Searchable, filterable tree of every rendered Magento block on the page (`All`, `Overrides`, `No Cache`, `Slow >50ms`) with live hover highlighting
+- **Main-Thread & Core Web Vitals Profiler** — Live browser `PerformanceObserver` telemetry for TTFB & `Server-Timing` waterfalls, Google 4-phase `LCP` breakdown, `CLS` layout-shift culprits mapped to Magento `.phtml` blocks, runtime Magento AJAX/GraphQL/`customer-data` requests, Long Tasks (`>50 ms`) & `TBT`, Chromium `long-animation-frame` (LoAF) script/reflow attribution, render-blocking resources, and `INP` interactions
+- **27 Automated Storefront Audits** — Accessibility (WCAG), SEO, Performance (including Main-Thread Blockers), HTML Quality, and Schema/JSON-LD checks with 1-click **Inspect** handoff from any finding straight to its `.phtml` template
+- **1-Click Open in IDE & Template Override** — Open templates in PhpStorm, VS Code, Cursor, Zed, Sublime Text, or custom URLs (with automatic zero-config DDEV bind-mount / Mutagen host-path detection) or copy overrides into editable `app/design/frontend` themes
+- **Unified Settings Hub** — Browser-persisted preferences for dock corner, panel layout, dock labels, default override target theme, and IDE path mappings
 
 ### Screenshot
 

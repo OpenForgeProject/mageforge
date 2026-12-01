@@ -1,29 +1,21 @@
 /**
- * MageForge Toolbar – DOM construction
- *
- * Structure:
- *   createToolbar()           – Entry point; assembles and injects the toolbar DOM
- *   _buildMenu()              – Full menu popup container
- *     _buildMenuHeader()      – Sticky title bar (logo + name + close button)
- *     _buildTabLayout()       – Two-column tab container (nav | content)
- *       _buildTabNav()        – Left-side navigation buttons + action bar at bottom
- *       _buildNavTab()        – Single nav tab button
- *       _buildTabPanels()     – All content panels
- *         _buildPanel()       – Panel shell (role=tabpanel)
- *         _buildPanelHeader() – Panel title + compact score ring
- *         _buildScoreWidget() – Circular score ring (panel headers)
- *         _buildHomePanel()   – Overview panel with half-arc gauge
- *         _buildSettingsPanel() – Settings placeholder
- *     _buildMenuFooter()      – Credit line only (action bar is in nav)
- *   _buildBurgerButton()      – Persistent trigger button
- *
- *   switchTab()               – Activate a tab and show its panel
+ * MageForge DevTools – Unified Dock & Panel DOM Construction
  */
 
 import {
   createLogoSvg,
   generateId,
   ICON_HOME,
+  ICON_INSPECTOR,
+  ICON_BLOCKS,
+  ICON_PROFILER,
+  ICON_SETTINGS,
+  ICON_SEARCH,
+  ICON_CLOSE,
+  ICON_DOCK_SIDEBAR,
+  ICON_CHECK_CIRCLE,
+  ICON_RESET,
+  ICON_GAUGE,
   ICON_THEME_DARK,
   ICON_THEME_LIGHT,
   ICON_THEME_AUTO,
@@ -32,54 +24,156 @@ import {
   SCORE_RING_CIRCUMFERENCE,
 } from "./constants.js";
 
-export const buildMethods = {
-  // ────────────────────────────────────────────────────────────────────────
-  // Entry point
-  // ────────────────────────────────────────────────────────────────────────
+/**
+ * Detect concise Magento page type from body classes.
+ *
+ * @returns {string}
+ */
+function detectMagentoPageType() {
+  const classes = document.body?.className || "";
+  if (classes.includes("catalog-product-view")) return "Product";
+  if (classes.includes("catalog-category-view")) return "Category";
+  if (classes.includes("checkout-index-index")) return "Checkout";
+  if (classes.includes("checkout-cart-index")) return "Cart";
+  if (classes.includes("catalogsearch-result-index")) return "Search";
+  if (classes.includes("cms-index-index")) return "Homepage";
+  if (classes.includes("cms-page-view")) return "CMS Page";
+  if (classes.includes("customer-account")) return "Account";
+  return "Storefront";
+}
 
+export const buildMethods = {
   /**
-   * Build and inject the full toolbar into <body>.
+   * Build and inject the unified DevTools dock and panel into <body>.
    */
   createToolbar() {
+    this._groupFilters = {};
+    this._blockSearchQuery = "";
+    this._blockFilterMode = "all";
+
     this.container = document.createElement("div");
     this.container.className = "mageforge-toolbar";
-
-    if (this.$el?.hasAttribute("data-theme")) {
-      this.container.setAttribute(
-        "data-theme",
-        this.$el.getAttribute("data-theme"),
-      );
-    }
-    if (this.$el?.hasAttribute("data-position")) {
-      this.container.setAttribute(
-        "data-position",
-        this.$el.getAttribute("data-position"),
-      );
-    }
-    if (this.$el?.getAttribute("data-show-labels") === "0") {
-      this.container.classList.add("mageforge-toolbar--no-labels");
-    }
 
     this.menu = this._buildMenu();
     this.container.appendChild(this.menu);
 
-    this.burgerButton = this._buildBurgerButton();
-    this.container.appendChild(this.burgerButton);
-    // Note: Inspector button is appended externally via _appendInspectorButton()
+    this.dock = this._buildDock();
+    this.container.appendChild(this.dock);
 
     this._outsideClickHandler = (e) => {
-      if (this.menuOpen && !this.container.contains(e.target)) this.closeMenu();
+      if (
+        this.menuOpen &&
+        this.panelMode !== "docked" &&
+        !this._inspectorActive &&
+        !this.container.contains(e.target)
+      ) {
+        this.closeMenu();
+      }
     };
     document.addEventListener("click", this._outsideClickHandler);
     document.body.appendChild(this.container);
+
+    // Populate initial block count & notify Inspector that host container is ready
+    this.refreshBlocksList();
+    window.dispatchEvent(new CustomEvent("mageforge:toolbar:ready"));
   },
 
-  // ────────────────────────────────────────────────────────────────────────
-  // Menu sections
-  // ────────────────────────────────────────────────────────────────────────
+  /**
+   * Build the floating obsidian-glass Dock Capsule.
+   *
+   * @returns {HTMLDivElement}
+   */
+  _buildDock() {
+    const dock = document.createElement("div");
+    dock.className = "mageforge-toolbar-dock";
+
+    // 1. Main MageForge Panel Toggle
+    this.burgerButton = this._buildBurgerButton();
+    dock.appendChild(this.burgerButton);
+
+    const sep = document.createElement("span");
+    sep.className = "mageforge-dock-sep";
+    sep.setAttribute("aria-hidden", "true");
+    dock.appendChild(sep);
+
+    // 2. Slot where mageforgeInspector attaches the Picker button
+    this.inspectorSlot = document.createElement("span");
+    this.inspectorSlot.dataset.dockInspectorSlot = "1";
+    this.inspectorSlot.style.display = "inline-flex";
+    dock.appendChild(this.inspectorSlot);
+
+    // 3. Page Blocks Explorer quick button
+    const blocksBtn = document.createElement("button");
+    blocksBtn.type = "button";
+    blocksBtn.className = "mageforge-dock-btn";
+    blocksBtn.title = "Explore rendered Magento blocks & templates";
+    blocksBtn.setAttribute("aria-label", "Open Magento Block Explorer");
+    blocksBtn.innerHTML = `${ICON_BLOCKS}<span class="mageforge-dock-btn-label">Blocks</span>`;
+    this._dockBlocksCountEl = document.createElement("span");
+    this._dockBlocksCountEl.className = "mageforge-dock-pill";
+    this._dockBlocksCountEl.textContent = "0";
+    blocksBtn.appendChild(this._dockBlocksCountEl);
+    blocksBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (this.menuOpen && this.activeTab === "blocks") {
+        this.closeMenu();
+      } else {
+        this.openMenu("blocks");
+      }
+    };
+    dock.appendChild(blocksBtn);
+
+    // 4. Health Score quick chip
+    const scoreBtn = document.createElement("button");
+    scoreBtn.type = "button";
+    scoreBtn.className = "mageforge-dock-btn";
+    scoreBtn.title = "Page Health Score (click to open Overview)";
+    scoreBtn.setAttribute("aria-label", "Open Health Score Overview");
+    scoreBtn.innerHTML = ICON_GAUGE;
+    this._dockScorePillEl = document.createElement("span");
+    this._dockScorePillEl.className = "mageforge-dock-pill";
+    this._dockScorePillEl.textContent = "--";
+    scoreBtn.appendChild(this._dockScorePillEl);
+    scoreBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (this.menuOpen && this.activeTab === "home") {
+        this.runAllAuditsForScore();
+      } else {
+        this.openMenu("home");
+      }
+    };
+    dock.appendChild(scoreBtn);
+
+    // 5. Quick 1-Click Clear Highlights button (shown when audits or selection active)
+    this.dockClearBtn = document.createElement("button");
+    this.dockClearBtn.type = "button";
+    this.dockClearBtn.className =
+      "mageforge-dock-btn mageforge-dock-btn--clear";
+    this.dockClearBtn.title = "Clear all active audit highlights & selection";
+    this.dockClearBtn.setAttribute(
+      "aria-label",
+      "Clear all active audit highlights and inspector selection",
+    );
+    this.dockClearBtn.innerHTML = ICON_RESET;
+    this.dockClearBtn.hidden = true;
+    this.dockClearBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.resetScore();
+      window.dispatchEvent(
+        new CustomEvent("mageforge:toolbar:clear-inspector"),
+      );
+      this._updateDockClearState();
+    };
+    dock.appendChild(this.dockClearBtn);
+
+    return dock;
+  },
 
   /**
-   * Assemble the full menu popup.
+   * Assemble the full DevTools panel.
    *
    * @returns {HTMLDivElement}
    */
@@ -87,8 +181,8 @@ export const buildMethods = {
     const menu = document.createElement("div");
     menu.className = "mageforge-toolbar-menu";
     menu.setAttribute("role", "dialog");
-    menu.setAttribute("aria-modal", "true");
-    menu.setAttribute("aria-label", "MageForge Toolbar");
+    menu.setAttribute("aria-modal", "false");
+    menu.setAttribute("aria-label", "MageForge DevTools");
     menu.appendChild(this._buildMenuHeader());
     menu.appendChild(this._buildTabLayout());
     menu.appendChild(this._buildMenuFooter());
@@ -96,24 +190,52 @@ export const buildMethods = {
   },
 
   /**
-   * Sticky title bar: logo + name + theme toggle + close button.
+   * Sticky top bar: Brand + Page/Theme context badges + Layout/Theme/Close actions.
    *
    * @returns {HTMLDivElement}
    */
   _buildMenuHeader() {
     const header = document.createElement("div");
     header.className = "mageforge-toolbar-menu-title";
-    header.innerHTML = `
-      <div class="mageforge-toolbar-menu-logo">
-        <div>${createLogoSvg("#E5622A")}</div>
-        <span class="mageforge-toolbar-menu-title-text">MageForge</span>
-      </div>
-      <div class="mageforge-toolbar-menu-actions"></div>
-    `;
 
-    const actions = header.querySelector(".mageforge-toolbar-menu-actions");
+    const logoWrap = document.createElement("div");
+    logoWrap.className = "mageforge-toolbar-menu-logo";
+    logoWrap.innerHTML = `${createLogoSvg()}<span class="mageforge-toolbar-menu-title-text">MageForge</span>`;
 
-    // Theme toggle
+    const pageBadge = document.createElement("span");
+    pageBadge.className = "mageforge-header-badge mageforge-header-badge--page";
+    pageBadge.textContent = detectMagentoPageType();
+    logoWrap.appendChild(pageBadge);
+
+    const activeTheme = document
+      .querySelector(".mageforge-inspector")
+      ?.getAttribute("data-active-theme");
+    if (activeTheme) {
+      const themeBadge = document.createElement("span");
+      themeBadge.className = "mageforge-header-badge";
+      themeBadge.textContent = activeTheme;
+      themeBadge.title = `Active Magento theme: ${activeTheme}`;
+      logoWrap.appendChild(themeBadge);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "mageforge-toolbar-menu-actions";
+
+    // Docked Sidebar Mode toggle
+    this._dockModeBtn = document.createElement("button");
+    this._dockModeBtn.type = "button";
+    this._dockModeBtn.className = "mageforge-header-icon-btn";
+    this._dockModeBtn.innerHTML = ICON_DOCK_SIDEBAR;
+    this._dockModeBtn.title = "Dock panel to right side";
+    this._dockModeBtn.setAttribute("aria-label", "Toggle docked sidebar mode");
+    this._dockModeBtn.setAttribute("aria-pressed", "false");
+    this._dockModeBtn.onclick = (e) => {
+      e.stopPropagation();
+      this.setPanelMode(this.panelMode === "docked" ? "floating" : "docked");
+    };
+    actions.appendChild(this._dockModeBtn);
+
+    // Colour scheme segmented switcher
     const themeGroup = document.createElement("div");
     themeGroup.className = "mageforge-theme-icon-group";
     themeGroup.setAttribute("role", "group");
@@ -140,27 +262,28 @@ export const buildMethods = {
     actions.appendChild(themeGroup);
     this._themeToggleGroup = themeGroup;
 
-    // Close button
+    // Close panel button (preserves active page highlights for visual inspection)
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "mageforge-toolbar-menu-close";
-    closeBtn.title = "Close & deactivate all";
-    closeBtn.setAttribute("aria-label", "Close & deactivate all");
-    closeBtn.innerHTML =
-      '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"></path></svg>';
+    closeBtn.title = "Close panel (Esc)";
+    closeBtn.setAttribute("aria-label", "Close MageForge panel");
+    closeBtn.innerHTML = ICON_CLOSE;
     closeBtn.onclick = (e) => {
       e.stopPropagation();
-      this.deactivateAllAudits();
       this.closeMenu();
     };
     actions.appendChild(closeBtn);
+
+    header.appendChild(logoWrap);
+    header.appendChild(actions);
 
     this._updateThemeToggle();
     return header;
   },
 
   /**
-   * Two-column layout: tab nav (left) + content panels (right).
+   * Two-column layout: left navigation rail + right content panels.
    *
    * @returns {HTMLDivElement}
    */
@@ -172,12 +295,8 @@ export const buildMethods = {
     return layout;
   },
 
-  // ────────────────────────────────────────────────────────────────────────
-  // Tab navigation
-  // ────────────────────────────────────────────────────────────────────────
-
   /**
-   * Left-side navigation: Home at top, audit groups, Settings pinned to bottom.
+   * Left navigation rail ordered top-to-bottom: Workspace -> Audits -> Settings.
    *
    * @returns {HTMLElement}
    */
@@ -185,13 +304,34 @@ export const buildMethods = {
     const nav = document.createElement("nav");
     nav.className = "mageforge-toolbar-tab-nav";
     nav.setAttribute("role", "tablist");
-    nav.setAttribute("aria-label", "Audit categories");
+    nav.setAttribute("aria-label", "MageForge sections");
 
-    // Action bar (run/reset for the current tab).
-    // column-reverse means the first DOM child appears at the visual bottom.
-    this.footerActionBar = document.createElement("div");
-    this.footerActionBar.className = "mageforge-nav-action-bar";
-    nav.appendChild(this.footerActionBar);
+    const wsLabel = document.createElement("div");
+    wsLabel.className = "mageforge-nav-section-label";
+    wsLabel.textContent = "Workspace";
+    nav.appendChild(wsLabel);
+
+    nav.appendChild(this._buildNavTab("home", ICON_HOME, "Overview", true));
+    nav.appendChild(
+      this._buildNavTab("inspector", ICON_INSPECTOR, "Inspector"),
+    );
+
+    const blocksTab = this._buildNavTab("blocks", ICON_BLOCKS, "Blocks");
+    const blocksBadgeSlot = blocksTab.querySelector(".mageforge-tab-badges");
+    if (blocksBadgeSlot) {
+      const countBadge = document.createElement("span");
+      countBadge.className = "mageforge-tab-badge mageforge-tab-badge--neutral";
+      countBadge.dataset.type = "count";
+      countBadge.style.display = "none";
+      blocksBadgeSlot.appendChild(countBadge);
+    }
+    nav.appendChild(blocksTab);
+    nav.appendChild(this._buildNavTab("profiler", ICON_PROFILER, "Profiler"));
+
+    const auditsLabel = document.createElement("div");
+    auditsLabel.className = "mageforge-nav-section-label";
+    auditsLabel.textContent = "Audits";
+    nav.appendChild(auditsLabel);
 
     this.getAuditGroups().forEach((group) => {
       nav.appendChild(
@@ -199,25 +339,29 @@ export const buildMethods = {
       );
     });
 
-    nav.appendChild(this._buildNavTab("home", ICON_HOME, "Dashboard", true));
+    const spacer = document.createElement("div");
+    spacer.className = "mageforge-nav-spacer";
+    nav.appendChild(spacer);
+
+    const divider = document.createElement("div");
+    divider.className = "mageforge-nav-divider";
+    nav.appendChild(divider);
+
+    nav.appendChild(this._buildNavTab("settings", ICON_SETTINGS, "Settings"));
 
     return nav;
   },
 
   /**
-   * When audits from 2+ groups are active, relabel every group reset button
-   * to "Reset All" and wire it to reset everything; otherwise restore the
-   * per-group label and behaviour.
+   * Sync group & global Reset button labels and disabled states.
    */
   _updateResetAllButton() {
     const isMulti = this._isMultiGroupActive();
-    const RESET_SVG =
-      '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>';
     const label = isMulti ? "Reset All" : "Reset";
     this.getAuditGroups().forEach((group) => {
       const btn = this[`groupResetButton-${group.key}`];
       if (!btn) return;
-      btn.innerHTML = `${RESET_SVG} ${label}`;
+      btn.innerHTML = `${ICON_RESET} ${label}`;
       const ariaLabel = isMulti
         ? "Reset all active audits"
         : `Reset ${group.label} audits`;
@@ -234,19 +378,18 @@ export const buildMethods = {
         "mageforge-group-reset-btn--disabled",
         !groupHasActive,
       );
+      btn.disabled = !groupHasActive;
       btn.setAttribute("aria-disabled", String(!groupHasActive));
-      btn.setAttribute("tabindex", groupHasActive ? "0" : "-1");
     });
 
-    // Home reset button: disabled when nothing is active at all
     if (this.resetButton) {
       const hasAny = this.activeAudits.size > 0;
       this.resetButton.classList.toggle(
         "mageforge-group-reset-btn--disabled",
         !hasAny,
       );
+      this.resetButton.disabled = !hasAny;
       this.resetButton.setAttribute("aria-disabled", String(!hasAny));
-      this.resetButton.setAttribute("tabindex", hasAny ? "0" : "-1");
     }
   },
 
@@ -261,11 +404,11 @@ export const buildMethods = {
   },
 
   /**
-   * Single tab button (icon stacked above abbreviated label).
+   * Build a single navigation rail button.
    *
    * @param {string}  key
-   * @param {string}  icon       – SVG string
-   * @param {string}  label      – Display label (first word used in the nav)
+   * @param {string}  icon
+   * @param {string}  label
    * @param {boolean} [isActive]
    * @returns {HTMLButtonElement}
    */
@@ -281,12 +424,13 @@ export const buildMethods = {
     btn.dataset.tab = key;
     btn.innerHTML = `
       <span class="mageforge-tab-icon" aria-hidden="true">${icon}</span>
-      <span class="mageforge-tab-label">${label}</span>
+      <span class="mageforge-tab-label"></span>
       <span class="mageforge-tab-badges" data-tab-badges-for="${key}">
         <span class="mageforge-tab-badge mageforge-tab-badge--errors" data-type="errors"></span>
         <span class="mageforge-tab-badge mageforge-tab-badge--warnings" data-type="warnings"></span>
       </span>
     `;
+    btn.querySelector(".mageforge-tab-label").textContent = label;
     btn.onclick = (e) => {
       e.stopPropagation();
       this.switchTab(key);
@@ -301,12 +445,8 @@ export const buildMethods = {
     return btn;
   },
 
-  // ────────────────────────────────────────────────────────────────────────
-  // Tab panels
-  // ────────────────────────────────────────────────────────────────────────
-
   /**
-   * Build all content panels wrapped in the scrollable content column.
+   * Build all content panels inside the right column.
    *
    * @returns {HTMLDivElement}
    */
@@ -322,64 +462,143 @@ export const buildMethods = {
         : ungrouped.push(audit);
     });
 
-    // Home panel – visible by default
+    // 1. Overview (Home) Panel
     const homePanel = this._buildPanel("home");
     homePanel.classList.add("mageforge-tab-panel-active");
+    homePanel.appendChild(
+      this._buildPanelHeader(
+        "Page Overview",
+        "Automated storefront audits & block telemetry",
+      ),
+    );
     homePanel.appendChild(this._buildHomePanel());
     wrapper.appendChild(homePanel);
 
-    // One panel per audit group
+    // 2. Unified Element Inspector Panel
+    const inspectorPanel = this._buildPanel("inspector");
+    inspectorPanel.setAttribute("hidden", "");
+    const inspectorHost = document.createElement("div");
+    inspectorHost.className = "mageforge-inspector-panel-view";
+    inspectorHost.dataset.inspectorHost = "1";
+    inspectorPanel.appendChild(inspectorHost);
+    wrapper.appendChild(inspectorPanel);
+
+    // 3. Page Block & Template Explorer Panel
+    const blocksPanel = this._buildPanel("blocks");
+    blocksPanel.setAttribute("hidden", "");
+    const blocksHeader = this._buildPanelHeader(
+      "Block & Template Explorer",
+      "Rendered Magento blocks on this page",
+    );
+    this._blocksSubtitleEl = blocksHeader.querySelector(
+      ".mageforge-tab-panel-subtitle",
+    );
+    const refreshBlocksBtn = document.createElement("button");
+    refreshBlocksBtn.type = "button";
+    refreshBlocksBtn.className = "mageforge-btn-secondary";
+    refreshBlocksBtn.innerHTML = `${ICON_RESET} Rescan`;
+    refreshBlocksBtn.onclick = (e) => {
+      e.stopPropagation();
+      this.refreshBlocksList();
+    };
+    blocksHeader
+      .querySelector(".mageforge-panel-header-actions")
+      .appendChild(refreshBlocksBtn);
+    blocksPanel.appendChild(blocksHeader);
+    blocksPanel.appendChild(this._buildBlocksPanel());
+    wrapper.appendChild(blocksPanel);
+
+    // 3b. Live Main-Thread & Performance Profiler Panel
+    const profilerPanel = this._buildPanel("profiler");
+    profilerPanel.setAttribute("hidden", "");
+    const profilerHeader = this._buildPanelHeader(
+      "Main-Thread & Vitals Profiler",
+      "TTFB & LCP waterfalls, CLS block culprits, Magento AJAX & Main-Thread LoAF",
+    );
+    const profilerActions = profilerHeader.querySelector(
+      ".mageforge-panel-header-actions",
+    );
+    const refreshProfBtn = document.createElement("button");
+    refreshProfBtn.type = "button";
+    refreshProfBtn.className = "mageforge-btn-secondary";
+    refreshProfBtn.innerHTML = `${ICON_RESET} Refresh`;
+    refreshProfBtn.onclick = (e) => {
+      e.stopPropagation();
+      this.renderProfilerContent();
+    };
+    const clearProfBtn = document.createElement("button");
+    clearProfBtn.type = "button";
+    clearProfBtn.className = "mageforge-btn-secondary";
+    clearProfBtn.textContent = "Clear Tasks";
+    clearProfBtn.title =
+      "Clear recorded tasks & interactions to profile a fresh user action";
+    clearProfBtn.onclick = (e) => {
+      e.stopPropagation();
+      this.clearProfilerRecorded();
+    };
+    profilerActions.appendChild(refreshProfBtn);
+    profilerActions.appendChild(clearProfBtn);
+    profilerPanel.appendChild(profilerHeader);
+    profilerPanel.appendChild(this._buildProfilerPanel());
+    wrapper.appendChild(profilerPanel);
+
+    // 4. Audit Category Panels
     this.getAuditGroups().forEach((group) => {
       const items = grouped[group.key];
       if (!items?.length) return;
 
       const panel = this._buildPanel(group.key);
       panel.setAttribute("hidden", "");
-      panel.appendChild(this._buildPanelHeader(group.label, false, group.key));
 
-      const body = document.createElement("div");
-      body.className = "mageforge-tab-panel-body";
+      const header = this._buildPanelHeader(
+        group.label,
+        `${items.length} automated ${items.length === 1 ? "check" : "checks"}`,
+        group.key,
+      );
+      const headerActions = header.querySelector(
+        ".mageforge-panel-header-actions",
+      );
 
-      const groupLabel = group.label;
-
-      // Build run button – stored as ref, rendered in footer action bar
+      // Run Group Checks button
       const groupBtn = document.createElement("button");
       groupBtn.type = "button";
       groupBtn.className = "mageforge-group-run-btn";
       groupBtn.dataset.group = group.key;
-      this[`runGroupButton-${group.key}`] = groupBtn;
-      groupBtn.innerHTML = `
-        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
-        Run Check
-      `;
+      groupBtn.innerHTML = `${ICON_CHECK_CIRCLE} Run Check`;
       groupBtn.onclick = (e) => {
         e.stopPropagation();
         this.runGroupAuditsForScore(group.key);
       };
+      this[`runGroupButton-${group.key}`] = groupBtn;
 
-      // Build reset button – stored as ref, rendered in footer action bar
+      // Reset Group button
       const groupResetBtn = document.createElement("button");
       groupResetBtn.type = "button";
       groupResetBtn.className = "mageforge-group-reset-btn";
-      groupResetBtn.setAttribute("aria-label", `Reset ${groupLabel} audits`);
-      groupResetBtn.title = `Reset ${groupLabel} audits`;
-      groupResetBtn.innerHTML =
-        '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg> Reset';
-      const handleGroupReset = () => {
-        const btn = this[`groupResetButton-${group.key}`];
-        if (btn?.classList.contains("mageforge-group-reset-btn--disabled"))
-          return;
+      groupResetBtn.setAttribute("aria-label", `Reset ${group.label} audits`);
+      groupResetBtn.title = `Reset ${group.label} audits`;
+      groupResetBtn.innerHTML = `${ICON_RESET} Reset`;
+      groupResetBtn.onclick = (e) => {
+        e.stopPropagation();
+        if (groupResetBtn.disabled) return;
         if (this._isMultiGroupActive()) {
           this.resetScore();
         } else {
           this.resetGroupAudits(group.key);
         }
       };
-      groupResetBtn.onclick = (e) => {
-        e.stopPropagation();
-        handleGroupReset();
-      };
       this[`groupResetButton-${group.key}`] = groupResetBtn;
+
+      headerActions.appendChild(groupBtn);
+      headerActions.appendChild(groupResetBtn);
+      headerActions.appendChild(this._buildScoreWidget());
+      panel.appendChild(header);
+
+      // Category search + Issues-only filter bar
+      panel.appendChild(this._buildAuditFilterBar(group.key));
+
+      const body = document.createElement("div");
+      body.className = "mageforge-tab-panel-body";
 
       items.forEach((audit) => {
         body.appendChild(
@@ -401,10 +620,7 @@ export const buildMethods = {
         featureBtn.target = "_blank";
         featureBtn.rel = "noopener noreferrer";
         featureBtn.className = "mageforge-feature-request-btn";
-        featureBtn.innerHTML = `
-          <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12l7-7 7 7"></path></svg>
-          Suggest a Audit
-        `;
+        featureBtn.textContent = "+ Suggest an Audit Check";
         body.appendChild(featureBtn);
       }
 
@@ -412,7 +628,7 @@ export const buildMethods = {
       wrapper.appendChild(panel);
     });
 
-    // Ungrouped audits (no header)
+    // Ungrouped audits fallback
     if (ungrouped.length > 0) {
       const panel = this._buildPanel("ungrouped");
       panel.setAttribute("hidden", "");
@@ -430,7 +646,121 @@ export const buildMethods = {
       wrapper.appendChild(panel);
     }
 
+    // 5. Unified Settings Panel
+    const settingsPanel = this._buildPanel("settings");
+    settingsPanel.setAttribute("hidden", "");
+    settingsPanel.appendChild(
+      this._buildPanelHeader(
+        "Settings",
+        "Preferences are persisted locally in your browser",
+      ),
+    );
+    settingsPanel.appendChild(this._buildSettingsPanel());
+    wrapper.appendChild(settingsPanel);
+
     return wrapper;
+  },
+
+  /**
+   * Build search & "Issues only" filter bar for an audit category panel.
+   *
+   * @param {string} groupKey
+   * @returns {HTMLDivElement}
+   */
+  _buildAuditFilterBar(groupKey) {
+    this._groupFilters[groupKey] = { query: "", issuesOnly: false };
+
+    const bar = document.createElement("div");
+    bar.className = "mageforge-filter-bar";
+
+    const searchBox = document.createElement("div");
+    searchBox.className = "mageforge-search-box";
+
+    const icon = document.createElement("span");
+    icon.className = "mageforge-search-icon";
+    icon.innerHTML = ICON_SEARCH;
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "mageforge-search-input";
+    input.placeholder = "Filter checks…";
+    input.setAttribute("aria-label", "Filter checks in this category");
+
+    const clearBtn = document.createElement("button");
+    clearBtn.type = "button";
+    clearBtn.className = "mageforge-search-clear";
+    clearBtn.innerHTML = ICON_CLOSE;
+    clearBtn.setAttribute("aria-label", "Clear check filter");
+    clearBtn.hidden = true;
+
+    input.addEventListener("input", () => {
+      this._groupFilters[groupKey].query = input.value.trim().toLowerCase();
+      clearBtn.hidden = !this._groupFilters[groupKey].query;
+      this._applyGroupAuditFilter(groupKey);
+    });
+
+    clearBtn.onclick = (e) => {
+      e.stopPropagation();
+      input.value = "";
+      this._groupFilters[groupKey].query = "";
+      clearBtn.hidden = true;
+      this._applyGroupAuditFilter(groupKey);
+      input.focus();
+    };
+
+    searchBox.appendChild(icon);
+    searchBox.appendChild(input);
+    searchBox.appendChild(clearBtn);
+    bar.appendChild(searchBox);
+
+    const issuesBtn = document.createElement("button");
+    issuesBtn.type = "button";
+    issuesBtn.className = "mageforge-filter-pill";
+    issuesBtn.textContent = "Issues only";
+    issuesBtn.onclick = (e) => {
+      e.stopPropagation();
+      const next = !this._groupFilters[groupKey].issuesOnly;
+      this._groupFilters[groupKey].issuesOnly = next;
+      issuesBtn.classList.toggle("is-active", next);
+      this._applyGroupAuditFilter(groupKey);
+    };
+    bar.appendChild(issuesBtn);
+
+    return bar;
+  },
+
+  /**
+   * Filter audit rows inside a category panel by query and/or active issue state.
+   *
+   * @param {string} groupKey
+   */
+  _applyGroupAuditFilter(groupKey) {
+    const panel = this.menu?.querySelector(`[data-panel="${groupKey}"]`);
+    if (!panel) return;
+    const state = this._groupFilters?.[groupKey] || {
+      query: "",
+      issuesOnly: false,
+    };
+
+    panel.querySelectorAll(".mageforge-toolbar-menu-item").forEach((item) => {
+      const label =
+        item
+          .querySelector(".mageforge-toolbar-menu-label")
+          ?.textContent?.toLowerCase() || "";
+      const desc =
+        item
+          .querySelector(".mageforge-toolbar-menu-desc")
+          ?.textContent?.toLowerCase() || "";
+      const matchesQuery =
+        !state.query ||
+        label.includes(state.query) ||
+        desc.includes(state.query);
+      const hasIssue =
+        item.classList.contains("mageforge-active--error") ||
+        item.classList.contains("mageforge-active--warning");
+      const matchesIssue = !state.issuesOnly || hasIssue;
+      item.hidden = !(matchesQuery && matchesIssue);
+    });
   },
 
   /**
@@ -449,32 +779,44 @@ export const buildMethods = {
   },
 
   /**
-   * Panel title bar: group name on the left, score ring on the right.
+   * Panel header bar: title + optional subtitle on the left, actions slot on the right.
    *
    * @param {string}  title
-   * @param {boolean} showScore
-   * @param {string}  groupKey
+   * @param {string}  [subtitle]
+   * @param {string}  [groupKey]
    * @returns {HTMLDivElement}
    */
-  _buildPanelHeader(title, showScore, groupKey) {
+  _buildPanelHeader(title, subtitle = "", groupKey = "") {
     const header = document.createElement("div");
     header.className = "mageforge-tab-panel-header";
-    header.dataset.group = groupKey;
+    if (groupKey) header.dataset.group = groupKey;
+
+    const titleGroup = document.createElement("div");
+    titleGroup.className = "mageforge-tab-panel-title-group";
 
     const titleEl = document.createElement("h2");
     titleEl.className = "mageforge-tab-panel-title";
     titleEl.textContent = title;
-    header.appendChild(titleEl);
+    titleGroup.appendChild(titleEl);
 
-    if (showScore) {
-      header.appendChild(this._buildScoreWidget());
+    if (subtitle) {
+      const subEl = document.createElement("span");
+      subEl.className = "mageforge-tab-panel-subtitle";
+      subEl.textContent = subtitle;
+      titleGroup.appendChild(subEl);
     }
+
+    const actions = document.createElement("div");
+    actions.className = "mageforge-panel-header-actions";
+
+    header.appendChild(titleGroup);
+    header.appendChild(actions);
 
     return header;
   },
 
   /**
-   * Compact circular score ring shown in every audit panel header.
+   * Compact circular score ring shown in audit category headers.
    *
    * @returns {HTMLDivElement}
    */
@@ -483,15 +825,15 @@ export const buildMethods = {
     const widget = document.createElement("div");
     widget.className = "mageforge-score-widget";
     widget.innerHTML = `
-      <svg width="50" height="50" viewBox="0 0 44 44" aria-hidden="true">
+      <svg width="40" height="40" viewBox="0 0 44 44" aria-hidden="true">
         <defs>
           <linearGradient id="${gradId}" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%"   stop-color="#ef4444"></stop>
-            <stop offset="50%"  stop-color="#edb04d"></stop>
-            <stop offset="100%" stop-color="#10b981"></stop>
+            <stop offset="0%" stop-color="var(--mageforge-color-red)"></stop>
+            <stop offset="50%" stop-color="var(--mageforge-color-amber)"></stop>
+            <stop offset="100%" stop-color="var(--mageforge-color-green)"></stop>
           </linearGradient>
         </defs>
-        <circle cx="22" cy="22" r="18" fill="none" stroke="var(--mageforge-border-color, rgba(148,163,184,0.15))" stroke-width="4"></circle>
+        <circle cx="22" cy="22" r="18" fill="none" stroke="var(--mageforge-border-color)" stroke-width="4"></circle>
         <circle cx="22" cy="22" r="18" fill="none" stroke="url(#${gradId})" stroke-width="4"
                 stroke-dasharray="0 ${SCORE_RING_CIRCUMFERENCE}" stroke-linecap="round"
                 transform="rotate(-90 22 22)" class="mageforge-score-ring"></circle>
@@ -500,14 +842,13 @@ export const buildMethods = {
         <div class="mageforge-score-value">
           <span class="mageforge-score-number">--</span><span class="mageforge-score-denom">/100</span>
         </div>
-        <div class="mageforge-score-label">Health Score</div>
       </div>
     `;
     return widget;
   },
 
   /**
-   * Home panel: half-arc gauge overview + Check Health Score button.
+   * Build the Overview (Home) panel content.
    *
    * @returns {HTMLDivElement}
    */
@@ -515,55 +856,60 @@ export const buildMethods = {
     const panel = document.createElement("div");
     panel.className = "mageforge-home-panel";
 
+    // Hero card: Gauge + Run Full Check + Reset
+    const hero = document.createElement("div");
+    hero.className = "mageforge-overview-hero";
+
     const gradId = generateId("gauge");
-    panel.innerHTML = `
-      <div class="mageforge-toolbar-health-wrapper">
-        <svg viewBox="0 0 120 70" class="mageforge-toolbar-health-gauge" aria-hidden="true">
-          <defs>
-            <linearGradient id="${gradId}" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%"   stop-color="#ef4444"></stop>
-              <stop offset="50%"  stop-color="#edb04d"></stop>
-              <stop offset="100%" stop-color="#10b981"></stop>
-            </linearGradient>
-          </defs>
-          <path d="M 10 65 A 50 50 0 0 1 110 65"
-                fill="none" stroke="var(--mageforge-border-color)" stroke-width="10" stroke-linecap="round"></path>
-          <path d="M 10 65 A 50 50 0 0 1 110 65"
-                fill="none" stroke="url(#${gradId})" stroke-width="10" stroke-linecap="round"
-                stroke-dasharray="0 ${GAUGE_ARC_LENGTH}" class="mageforge-health-gauge-progress"></path>
-          <line class="mageforge-health-gauge-needle"
-                x1="60" y1="65" x2="60" y2="20"
-                stroke="rgba(255,255,255,0.85)" stroke-width="2" stroke-linecap="round" opacity="0"></line>
-          <circle cx="60" cy="65" r="4" fill="rgba(255,255,255,0.4)"></circle>
-        </svg>
-        <div class="mageforge-toolbar-health-score-text">
-          <div class="mageforge-toolbar-health-score-value">
-            <span class="mageforge-toolbar-health-score-number">--</span>
-            <span class="mageforge-toolbar-health-score-max">/100</span>
-          </div>
-          <div class="mageforge-toolbar-health-score-label">Overall Health Score</div>
+    const gaugeWrap = document.createElement("div");
+    gaugeWrap.className = "mageforge-toolbar-health-wrapper";
+    gaugeWrap.innerHTML = `
+      <svg viewBox="0 0 120 70" class="mageforge-toolbar-health-gauge" aria-hidden="true">
+        <defs>
+          <linearGradient id="${gradId}" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="var(--mageforge-color-red)"></stop>
+            <stop offset="50%" stop-color="var(--mageforge-color-amber)"></stop>
+            <stop offset="100%" stop-color="var(--mageforge-color-green)"></stop>
+          </linearGradient>
+        </defs>
+        <path d="M 10 65 A 50 50 0 0 1 110 65"
+              fill="none" stroke="var(--mageforge-border-color)" stroke-width="10" stroke-linecap="round"></path>
+        <path d="M 10 65 A 50 50 0 0 1 110 65"
+              fill="none" stroke="url(#${gradId})" stroke-width="10" stroke-linecap="round"
+              stroke-dasharray="0 ${GAUGE_ARC_LENGTH}" class="mageforge-health-gauge-progress"></path>
+        <line class="mageforge-health-gauge-needle"
+              x1="60" y1="65" x2="60" y2="20"
+              stroke-width="2" stroke-linecap="round" opacity="0"></line>
+        <circle cx="60" cy="65" r="4" class="mageforge-health-gauge-hub"></circle>
+      </svg>
+      <div class="mageforge-toolbar-health-score-text">
+        <div class="mageforge-toolbar-health-score-value">
+          <span class="mageforge-toolbar-health-score-number">--</span><span class="mageforge-toolbar-health-score-max">/100</span>
         </div>
+        <div class="mageforge-toolbar-health-score-label">Health Score</div>
       </div>
     `;
 
-    // Check Health Score button + Reset side by side
+    const heroActions = document.createElement("div");
+    heroActions.className = "mageforge-overview-hero-actions";
+
+    const heroDesc = document.createElement("p");
+    heroDesc.className = "mageforge-overview-hero-desc";
+    heroDesc.textContent =
+      "Run all 27 accessibility, SEO, performance, HTML quality & schema checks across the current DOM.";
+
     const btnRow = document.createElement("div");
-    btnRow.className = "mageforge-home-btn-row";
+    btnRow.className = "mageforge-overview-hero-btns";
 
     this.runAllButton = document.createElement("button");
     this.runAllButton.type = "button";
     this.runAllButton.className = "mageforge-group-run-btn";
-    this.runAllButton.innerHTML = `
-      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
-      Perform Full Check
-    `;
+    this.runAllButton.innerHTML = `${ICON_CHECK_CIRCLE} Run Full Check`;
     this.runAllButton.onclick = (e) => {
       e.stopPropagation();
       this.runAllAuditsForScore();
     };
-    btnRow.appendChild(this.runAllButton);
 
-    // Reset button next to Perform Full Check
     this.resetButton = document.createElement("button");
     this.resetButton.type = "button";
     this.resetButton.className = "mageforge-group-reset-btn";
@@ -572,71 +918,71 @@ export const buildMethods = {
       "aria-label",
       "Reset score and deactivate all audits",
     );
-    this.resetButton.innerHTML =
-      '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg> Reset';
+    this.resetButton.innerHTML = `${ICON_RESET} Reset`;
     this.resetButton.onclick = (e) => {
       e.stopPropagation();
-      this.resetScore();
+      if (!this.resetButton.disabled) {
+        this.resetScore();
+      }
     };
+
+    btnRow.appendChild(this.runAllButton);
     btnRow.appendChild(this.resetButton);
-    // btnRow held as ref; rendered in footer action bar via _updateFooterActions
+    heroActions.appendChild(heroDesc);
+    heroActions.appendChild(btnRow);
+
+    hero.appendChild(gaugeWrap);
+    hero.appendChild(heroActions);
+    panel.appendChild(hero);
 
     panel.appendChild(this._buildPageContext());
     panel.appendChild(this._buildQuickStats());
 
-    // Category score breakdown
+    // Clickable Category Score Breakdown
+    const catHeading = document.createElement("p");
+    catHeading.className = "mageforge-section-heading";
+    catHeading.textContent = "Audit Categories";
+    panel.appendChild(catHeading);
+
     const categories = document.createElement("div");
     categories.className = "mageforge-dashboard-categories";
-    [...this.getAuditGroups()]
-      .sort((a, b) => a.label.localeCompare(b.label))
-      .forEach((group) => {
-        const card = document.createElement("div");
-        card.className = "mageforge-dashboard-category";
-        card.style.setProperty(
-          "--category-color",
-          `var(--mageforge-group-color-${group.key})`,
-        );
-        card.innerHTML = `
-          <span class="mageforge-dashboard-category-label">${group.label}</span>
-          <span class="mageforge-dashboard-category-score" data-dashboard-group-score="${group.key}">--</span>
-        `;
-        categories.appendChild(card);
-      });
+    this.getAuditGroups().forEach((group) => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "mageforge-dashboard-category";
+      card.style.setProperty(
+        "--category-color",
+        `var(--mageforge-group-color-${group.key})`,
+      );
+      card.innerHTML = `
+        <span class="mageforge-dashboard-category-label"></span>
+        <span class="mageforge-dashboard-category-score" data-dashboard-group-score="${group.key}">--</span>
+      `;
+      card.querySelector(".mageforge-dashboard-category-label").textContent =
+        group.label;
+      card.onclick = (e) => {
+        e.stopPropagation();
+        this.switchTab(group.key);
+      };
+      categories.appendChild(card);
+    });
     panel.appendChild(categories);
 
-    // Issues list – populated by updateDashboardIssues()
+    // Issues list populated dynamically by updateDashboardIssues()
     this.dashboardIssuesEl = document.createElement("div");
     this.dashboardIssuesEl.className = "mageforge-dashboard-issues";
     panel.appendChild(this.dashboardIssuesEl);
-
-    panel.appendChild(
-      Object.assign(document.createElement("p"), {
-        className: "mageforge-home-hint",
-        textContent: "Select a category on the left for detailed checks.",
-      }),
-    );
 
     return panel;
   },
 
   _buildPageContext() {
-    const classes = document.body.className;
-    let pageType = "Page";
-    if (classes.includes("catalog-product-view")) pageType = "Product";
-    else if (classes.includes("catalog-category-view")) pageType = "Category";
-    else if (classes.includes("checkout-index-index")) pageType = "Checkout";
-    else if (classes.includes("checkout-cart-index")) pageType = "Cart";
-    else if (classes.includes("catalogsearch-result-index"))
-      pageType = "Search";
-    else if (classes.includes("cms-index-index")) pageType = "Homepage";
-    else if (classes.includes("cms-page-view")) pageType = "CMS Page";
-    else if (classes.includes("customer-account")) pageType = "Account";
-
+    const pageType = detectMagentoPageType();
     const rawTitle = document.title.split(" - ")[0].trim();
     const title =
-      rawTitle.length > 36 ? rawTitle.slice(0, 34) + "\u2026" : rawTitle;
+      rawTitle.length > 42 ? rawTitle.slice(0, 40) + "\u2026" : rawTitle;
     const path = location.pathname.replace(/\/+$/, "") || "/";
-    const displayPath = path.length > 34 ? "\u2026" + path.slice(-32) : path;
+    const displayPath = path.length > 36 ? "\u2026" + path.slice(-34) : path;
 
     const el = document.createElement("div");
     el.className = "mageforge-page-context";
@@ -647,7 +993,7 @@ export const buildMethods = {
 
     const titleEl = document.createElement("span");
     titleEl.className = "mageforge-page-context-title";
-    titleEl.textContent = title || "(no title)";
+    titleEl.textContent = title || "(untitled page)";
     titleEl.title = document.title;
 
     const urlEl = document.createElement("span");
@@ -657,13 +1003,13 @@ export const buildMethods = {
 
     el.appendChild(typeBadge);
     el.appendChild(titleEl);
-    if (pageType !== "Homepage" && path !== "/") el.appendChild(urlEl);
+    el.appendChild(urlEl);
     return el;
   },
 
   _buildQuickStats() {
     const allImgs = [...document.querySelectorAll("img")].filter(
-      (img) => !this.container?.contains(img),
+      (img) => !img.closest(".mageforge-toolbar, .mageforge-inspector"),
     );
     const imgNoAlt = allImgs.filter(
       (img) => img.getAttribute("alt") === null,
@@ -676,13 +1022,14 @@ export const buildMethods = {
     const stylesheets = document.querySelectorAll(
       'link[rel="stylesheet"]',
     ).length;
+    const blocksCount = document.querySelectorAll("[data-mageforge-id]").length;
 
     const el = document.createElement("div");
     el.className = "mageforge-quick-stats";
 
     const heading = document.createElement("p");
     heading.className = "mageforge-section-heading";
-    heading.textContent = "Page Overview";
+    heading.textContent = "DOM Telemetry";
     el.appendChild(heading);
 
     const grid = document.createElement("div");
@@ -690,26 +1037,32 @@ export const buildMethods = {
 
     const items = [
       {
+        value: blocksCount,
+        label: "Blocks",
+        sub: "Magento hints",
+        warn: false,
+      },
+      {
         value: allImgs.length,
         label: "Images",
         sub:
           imgNoAlt > 0
-            ? `${imgNoAlt} no alt`
+            ? `${imgNoAlt} missing alt`
             : imgNoLazy > 0
-              ? `${imgNoLazy} no lazy`
-              : "all good",
+              ? `${imgNoLazy} eager`
+              : "all valid",
         warn: imgNoAlt > 0,
       },
       {
         value: extScripts,
-        label: "JS Files",
+        label: "Scripts",
         sub: `${inlineScripts} inline`,
         warn: false,
       },
       {
         value: stylesheets,
-        label: "CSS Files",
-        sub: null,
+        label: "Stylesheets",
+        sub: "linked CSS",
         warn: false,
       },
     ];
@@ -747,12 +1100,8 @@ export const buildMethods = {
     return el;
   },
 
-  // ────────────────────────────────────────────────────────────────────────
-  // Footer
-  // ────────────────────────────────────────────────────────────────────────
-
   /**
-   * Footer row: export controls + credit line.
+   * Footer row: Attribution + Segmented Export controls (JSON / MD / TXT).
    *
    * @returns {HTMLDivElement}
    */
@@ -760,22 +1109,19 @@ export const buildMethods = {
     const footer = document.createElement("div");
     footer.className = "mageforge-toolbar-menu-footer";
 
-    // Footer toolbar row: credit + theme toggle + export formats
     const footerRow = document.createElement("div");
     footerRow.className = "mageforge-footer-toolbar-row";
 
-    // Credit line
     const credit = document.createElement("div");
     credit.className = "mageforge-toolbar-menu-credit";
     credit.innerHTML =
-      'Built with <span class="mageforge-toolbar-menu-credit-heart">\u2764</span> by <a href="https://github.com/OpenForgeProject/mageforge" target="_blank" rel="noopener noreferrer" class="mageforge-toolbar-menu-credit-link">MageForge</a>';
+      '<a href="https://github.com/OpenForgeProject/mageforge" target="_blank" rel="noopener noreferrer" class="mageforge-toolbar-menu-credit-link">MageForge</a><span>·</span><a href="https://openforgeproject.github.io/mageforge/" target="_blank" rel="noopener noreferrer" class="mageforge-toolbar-menu-credit-link">Website</a><span>·</span><a href="https://github.com/OpenForgeProject/mageforge/issues/new" target="_blank" rel="noopener noreferrer" class="mageforge-toolbar-menu-credit-link">Feedback</a>';
     footerRow.appendChild(credit);
 
-    // Export format toggle
     this._exportBtnRow = document.createElement("div");
     this._exportBtnRow.className = "mageforge-segmented-toggle";
     this._exportBtnRow.setAttribute("role", "group");
-    this._exportBtnRow.setAttribute("aria-label", "Export format");
+    this._exportBtnRow.setAttribute("aria-label", "Export audit report");
     const exportLabel = document.createElement("span");
     exportLabel.className = "mageforge-footer-toolbar-label";
     exportLabel.textContent = "Export";
@@ -802,60 +1148,25 @@ export const buildMethods = {
     footerRow.appendChild(this._exportBtnRow);
 
     footer.appendChild(footerRow);
-
-    // Populate nav action bar for the initially active tab (home).
-    // footerActionBar was already created in _buildTabNav().
-    this._updateFooterActions("home");
     this._updateResetAllButton();
 
     return footer;
   },
 
   /**
-   * Populate the footer action bar with the run/reset buttons for the given tab.
+   * Build the persistent MageForge Dock trigger button.
    *
-   * @param {string} key  – Tab key ("home" or a group key like "wcag")
-   */
-  _updateFooterActions(key) {
-    if (!this.footerActionBar) return;
-    this.footerActionBar.innerHTML = "";
-
-    const row = document.createElement("div");
-    row.className = "mageforge-footer-btn-row";
-
-    if (key === "home") {
-      if (!this.runAllButton) return;
-      row.appendChild(this.runAllButton);
-      row.appendChild(this.resetButton);
-    } else {
-      const runBtn = this[`runGroupButton-${key}`];
-      const resetBtn = this[`groupResetButton-${key}`];
-      if (!runBtn) return;
-      row.appendChild(runBtn);
-      if (resetBtn) row.appendChild(resetBtn);
-    }
-
-    this.footerActionBar.appendChild(row);
-  },
-
-  // ────────────────────────────────────────────────────────────────────────
-  // Burger / trigger button
-  // ────────────────────────────────────────────────────────────────────────
-
-  /**
-   * Build the persistent trigger button (logo + label).
-   *
-   * @returns {HTMLDivElement}
+   * @returns {HTMLButtonElement}
    */
   _buildBurgerButton() {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "mageforge-toolbar-burger";
-    btn.title = "Audit tools";
-    btn.setAttribute("aria-label", "Open audit tools menu");
+    btn.title = "Open MageForge DevTools";
+    btn.setAttribute("aria-label", "Open MageForge DevTools");
     btn.setAttribute("aria-expanded", "false");
     btn.innerHTML = `
-      <div class="mageforge-toolbar-burger-logo">${createLogoSvg("white")}</div>
+      <span class="mageforge-toolbar-burger-logo">${createLogoSvg()}</span>
       <span class="mageforge-toolbar-burger-label">MageForge</span>
     `;
     btn.onclick = (e) => {
@@ -866,10 +1177,6 @@ export const buildMethods = {
     return btn;
   },
 
-  // ────────────────────────────────────────────────────────────────────────
-  // Tab switching
-  // ────────────────────────────────────────────────────────────────────────
-
   /**
    * Activate a tab and show its panel; hide all others.
    *
@@ -878,6 +1185,14 @@ export const buildMethods = {
   switchTab(key) {
     this.activeTab = key;
     if (!this.menu) return;
+
+    if (key === "blocks") {
+      this.refreshBlocksList();
+    } else if (key === "profiler") {
+      this.renderProfilerContent();
+    } else if (key === "settings") {
+      this.refreshSettingsIdeCard();
+    }
 
     this.menu.querySelectorAll(".mageforge-toolbar-tab-btn").forEach((btn) => {
       const active = btn.dataset.tab === key;
@@ -895,7 +1210,5 @@ export const buildMethods = {
           ? panel.removeAttribute("hidden")
           : panel.setAttribute("hidden", "");
       });
-
-    this._updateFooterActions(key);
   },
 };

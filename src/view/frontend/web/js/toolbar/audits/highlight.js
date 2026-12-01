@@ -231,8 +231,10 @@ export function applyHighlight(elements, key, context, options = {}) {
   const autoFindings = options.autoFindings ?? false;
   const formatFinding = options.formatFinding;
 
-  // Never flag elements that are part of the MageForge Toolbar itself
-  elements = elements.filter((el) => !el.closest(".mageforge-toolbar"));
+  // Never flag elements that are part of MageForge DevTools UI
+  elements = elements.filter(
+    (el) => !el.closest(".mageforge-toolbar, .mageforge-inspector"),
+  );
 
   if (elements.length === 0) {
     if (!skipBadge) context.setAuditCounterBadge(key, "0", "success");
