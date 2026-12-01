@@ -56,6 +56,33 @@ class ListCommandTest extends TestCase
         $this->assertStringContainsString('frontend/Vendor/theme', $display);
     }
 
+    public function testJsonOutputListsThemes(): void
+    {
+        $theme = new FakeThemeWithTitle('Vendor/theme', 'Vendor Theme');
+        $this->themeList->method('getAllThemes')->willReturn(['frontend/Vendor/theme' => $theme]);
+
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['--format' => 'json']);
+
+        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        /** @var array<int, array<string, mixed>> $json */
+        $json = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame('Vendor/theme', $json[0]['code']);
+        $this->assertSame('Vendor Theme', $json[0]['title']);
+        $this->assertSame('frontend/Vendor/theme', $json[0]['path']);
+        $this->assertArrayHasKey('area', $json[0]);
+    }
+
+    public function testJsonOutputIsEmptyArrayWithoutThemes(): void
+    {
+        $this->themeList->method('getAllThemes')->willReturn([]);
+
+        $tester = new CommandTester($this->command);
+        $tester->execute(['--json' => true]);
+
+        $this->assertSame([], json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR));
+    }
+
     public function testCommandNameAndAliases(): void
     {
         $this->assertSame('mageforge:theme:list', $this->command->getName());

@@ -311,6 +311,43 @@ class BuildCommandTest extends TestCase
         );
     }
 
+    public function testJsonOutputReportsBuiltAndFailedThemes(): void
+    {
+        $this->themePath->method('getPath')->willReturnCallback(
+            static fn(string $code): ?string => $code === 'Vendor/missing' ? null : '/p/' . $code,
+        );
+        $builder = $this->createNamedBuilder('tailwind');
+        $builder->method('build')->willReturnCallback(static fn(string $code): bool => $code !== 'Vendor/broken');
+        $this->builderPool->method('getBuilder')->willReturn($builder);
+
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute([
+            'themeCodes' => ['Vendor/ok', 'Vendor/broken', 'Vendor/missing'],
+            '--format' => 'json',
+        ]);
+
+        $this->assertSame(Command::FAILURE, $exitCode);
+        /** @var array<string, mixed> $json */
+        $json = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertFalse($json['success']);
+        $this->assertSame(
+            [['theme' => 'Vendor/ok', 'builder' => 'tailwind', 'hyva_version' => null]],
+            $json['built'],
+        );
+        $this->assertEqualsCanonicalizing(['Vendor/broken', 'Vendor/missing'], $json['failed']);
+    }
+
+    public function testJsonOutputFailsWithoutThemeCodes(): void
+    {
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['--json' => true]);
+
+        $this->assertSame(Command::FAILURE, $exitCode);
+        /** @var array<string, string> $json */
+        $json = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertArrayHasKey('error', $json);
+    }
+
     private function createNamedBuilder(string $name): BuilderInterface&Stub
     {
         $builder = $this->createStub(BuilderInterface::class);

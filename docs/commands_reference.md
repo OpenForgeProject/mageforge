@@ -22,6 +22,33 @@ Complete reference of all CLI commands provided by the MageForge module.
 
 ---
 
+## Machine-readable output
+
+These commands accept `--format=json` (or the shortcut `--json`) for scripts, CI and AI agents: `theme:list`, `theme:info`, `theme:build`, `template:obsolete`, `dependencies:update`, `hyva:compatibility:check`, `system:version` and `system:check`.
+
+- stdout contains only the JSON document. Progress, warnings and errors go to stderr.
+- Prompts are never shown in JSON mode, so pass all arguments explicitly.
+- On failure the exit code is non-zero and stdout contains `{"error": "<message>"}`.
+- An unknown `--format` value fails with an error.
+
+```bash
+bin/magento mageforge:theme:list --format=json
+bin/magento mageforge:theme:build Magento/luma --json
+```
+
+Top-level structure per command:
+
+- `theme:list` — array of `{code, title, area, path}`.
+- `theme:info` — object with the theme details (same keys as the table view).
+- `theme:build` — `{success, duration_seconds, built: [{theme, builder, hyva_version}], failed: [codes]}`.
+- `template:obsolete` — array of `{theme, template, file, reason, details, safe_to_delete}`.
+- `dependencies:update` — `{dry_run, duration_seconds, updated, skipped, failed}`.
+- `hyva:compatibility:check` — `{summary, modules: [{name, version, status, hyva_aware, files}], tailwind4}`; `tailwind4` is `null` when the readiness check did not run.
+- `system:version` — `{module_version, latest_version, update_available}`; unknown values are `null`.
+- `system:check` — `{php, composer, node, npm, git, database, xdebug, redis, search_engine, os, disk_space, magento, php_extensions}`.
+
+---
+
 ## Theme Commands
 
 ### `mageforge:theme:list`
@@ -44,7 +71,7 @@ Shows details about a theme: area, path, Composer package and version, parent ch
 
 ```bash
 bin/magento mageforge:theme:info [<theme-code>]
-bin/magento mageforge:theme:info Magento/luma --json
+bin/magento mageforge:theme:info Magento/luma --format=json
 ```
 
 ### `mageforge:theme:build`

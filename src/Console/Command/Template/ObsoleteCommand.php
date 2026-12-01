@@ -82,7 +82,6 @@ class ObsoleteCommand extends AbstractCommand
                 'Delete the overrides that are safe to remove (identical or belonging to a missing module)',
             )
             ->addOption('yes', 'y', InputOption::VALUE_NONE, 'Delete without asking for confirmation')
-            ->addOption('format', null, InputOption::VALUE_REQUIRED, 'Output format: table or json', 'table')
             ->addOption(
                 'fail-on-found',
                 null,
@@ -90,6 +89,7 @@ class ObsoleteCommand extends AbstractCommand
                 'Return a failure exit code when obsolete overrides were found (for CI)',
             )
             ->setAliases(['template:obsolete']);
+        $this->addFormatOption();
     }
 
     /**
@@ -101,27 +101,23 @@ class ObsoleteCommand extends AbstractCommand
      */
     protected function executeCommand(InputInterface $input, OutputInterface $output): int
     {
-        /** @var string $format */
-        $format = $input->getOption('format');
+        $isJson = $this->isJsonOutput();
         $isDelete = (bool) $input->getOption('delete');
-        if (!in_array($format, ['table', 'json'], true)) {
-            $this->io->error("Invalid format '$format'. Use 'table' or 'json'.");
-            return Cli::RETURN_FAILURE;
-        }
-        if ($isDelete && $format === 'json') {
+        if ($isDelete && $isJson) {
             $this->io->error('--delete cannot be combined with --format=json.');
+            $this->writeJsonError('--delete cannot be combined with --format=json.');
             return Cli::RETURN_FAILURE;
         }
 
-        $isInteractive = $format === 'table' && $input->isInteractive() && $this->isInteractiveTerminal($output);
+        $isInteractive = !$isJson && $input->isInteractive() && $this->isInteractiveTerminal($output);
 
         $themes = $this->resolveThemes($input, $output, $isInteractive);
         if ($themes === null) {
             return Cli::RETURN_FAILURE;
         }
         if ($themes === []) {
-            if ($format === 'json') {
-                $this->io->writeln('[]');
+            if ($isJson) {
+                $this->writeJson([]);
             } else {
                 $this->io->warning('No frontend themes found to check.');
             }
@@ -141,8 +137,8 @@ class ObsoleteCommand extends AbstractCommand
             array_push($findings, ...$this->scanner->scan($theme, $isDeep));
         }
 
-        if ($format === 'json') {
-            $this->io->writeln($this->toJson($findings));
+        if ($isJson) {
+            $this->writeJson($this->toArray($findings));
         } else {
             $this->displayFindings($findings, array_map(static fn($theme) => $theme->getCode(), $themes));
         }
@@ -391,24 +387,21 @@ class ObsoleteCommand extends AbstractCommand
     }
 
     /**
-     * Encode the findings as JSON
+     * Convert the findings to a JSON-serialisable list
      *
      * @param ObsoleteOverride[] $findings
-     * @return string
+     * @return array<int, array<string, mixed>>
      */
-    private function toJson(array $findings): string
+    private function toArray(array $findings): array
     {
-        return json_encode(
-            array_map(fn(ObsoleteOverride $finding): array => [
-                'theme' => $finding->getThemeCode(),
-                'template' => $finding->getTemplateId(),
-                'file' => $this->toRelativePath($finding->getFile()),
-                'reason' => $finding->getReason()->value,
-                'details' => $finding->getDetails(),
-                'safe_to_delete' => $finding->isSafeToDelete(),
-            ], $findings),
-            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR,
-        );
+        return array_map(fn(ObsoleteOverride $finding): array => [
+            'theme' => $finding->getThemeCode(),
+            'template' => $finding->getTemplateId(),
+            'file' => $this->toRelativePath($finding->getFile()),
+            'reason' => $finding->getReason()->value,
+            'details' => $finding->getDetails(),
+            'safe_to_delete' => $finding->isSafeToDelete(),
+        ], $findings);
     }
 
     /**

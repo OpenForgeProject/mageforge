@@ -59,6 +59,68 @@ class AbstractCommandTest extends TestCase
         $this->assertStringContainsString('boom', $tester->getDisplay());
     }
 
+    public function testJsonModeWritesOnlyTheDocumentToStdoutAndLogsToStderr(): void
+    {
+        $this->command->setJsonPayload(['key' => 'a/b']);
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['--format' => 'json'], ['capture_stderr_separately' => true]);
+
+        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertSame(['key' => 'a/b'], json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR));
+        $this->assertStringContainsString('"key": "a/b"', $tester->getDisplay());
+        $this->assertStringContainsString('diagnostic message', $tester->getErrorOutput());
+    }
+
+    public function testJsonFlagIsShortcutForJsonFormat(): void
+    {
+        $this->command->setJsonPayload(['ok' => true]);
+        $tester = new CommandTester($this->command);
+        $tester->execute(['--json' => true], ['capture_stderr_separately' => true]);
+
+        $this->assertSame(['ok' => true], json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR));
+    }
+
+    public function testTableFormatKeepsHumanReadableOutput(): void
+    {
+        $this->command->setJsonPayload(['ok' => true]);
+        $tester = new CommandTester($this->command);
+        $tester->execute([]);
+
+        $this->assertStringContainsString('diagnostic message', $tester->getDisplay());
+        $this->assertStringNotContainsString('"ok"', $tester->getDisplay());
+    }
+
+    public function testInvalidFormatFails(): void
+    {
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['--format' => 'xml']);
+
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
+        $this->assertStringContainsString("Invalid format 'xml'", $tester->getDisplay());
+    }
+
+    public function testJsonModeWritesErrorDocumentForExceptions(): void
+    {
+        $this->command->setThrowOnExecute(new \RuntimeException('boom'));
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['--format' => 'json']);
+
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
+        $this->assertSame(['error' => 'boom'], json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR));
+    }
+
+    public function testJsonModeWritesFallbackErrorWhenCommandFailsWithoutDocument(): void
+    {
+        $this->command->setExecuteCommandReturn(Cli::RETURN_FAILURE);
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['--format' => 'json']);
+
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
+        /** @var array<string, string> $json */
+        $json = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertArrayHasKey('error', $json);
+    }
+
     #[DataProvider('verbosityProvider')]
     public function testVerbosityHelpersReflectOutputVerbosity(
         int $verbosity,

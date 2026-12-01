@@ -60,6 +60,7 @@ class UpdateCommand extends AbstractCommand
             )
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Show outdated packages without changing anything')
             ->setAliases(['dependencies:update']);
+        $this->addFormatOption();
     }
 
     /**
@@ -81,6 +82,12 @@ class UpdateCommand extends AbstractCommand
         $themeCodes = $this->resolveThemeCodes($input, $output);
 
         if ($themeCodes === null) {
+            if ($this->isJsonOutput()) {
+                $this->writeJsonError('No themes to update. Pass one or more theme codes.');
+
+                return Cli::RETURN_FAILURE;
+            }
+
             return Cli::RETURN_SUCCESS;
         }
 
@@ -88,7 +95,18 @@ class UpdateCommand extends AbstractCommand
 
         [$updatedThemes, $skippedThemes, $failedThemes] = $this->processThemes($themeCodes, $latest, $dryRun, $output);
 
-        $this->displaySummary($updatedThemes, $skippedThemes, $failedThemes, $dryRun, microtime(true) - $startTime);
+        $duration = microtime(true) - $startTime;
+        if ($this->isJsonOutput()) {
+            $this->writeJson([
+                'dry_run' => $dryRun,
+                'duration_seconds' => round($duration, 2),
+                'updated' => $updatedThemes,
+                'skipped' => $skippedThemes,
+                'failed' => $failedThemes,
+            ]);
+        } else {
+            $this->displaySummary($updatedThemes, $skippedThemes, $failedThemes, $dryRun, $duration);
+        }
 
         if (!empty($failedThemes)) {
             return Cli::RETURN_FAILURE;

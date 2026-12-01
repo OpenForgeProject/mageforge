@@ -29,6 +29,10 @@ class ConcreteTestCommand extends AbstractCommand
      * @var ?bool
      */
     private ?bool $realTtyAvailableOverride = null;
+    /**
+     * @var ?array<string, string|bool>
+     */
+    private ?array $jsonPayload = null;
 
     /**
      * Configures the command name.
@@ -36,6 +40,7 @@ class ConcreteTestCommand extends AbstractCommand
     protected function configure(): void
     {
         $this->setName('test:concrete-command');
+        $this->addFormatOption();
     }
 
     /**
@@ -50,7 +55,22 @@ class ConcreteTestCommand extends AbstractCommand
             throw $this->throwOnExecute;
         }
 
+        $this->io->warning('diagnostic message');
+        if ($this->jsonPayload !== null && $this->isJsonOutput()) {
+            $this->writeJson($this->jsonPayload);
+        }
+
         return $this->executeCommandReturn;
+    }
+
+    /**
+     * Sets the document written by executeCommand() in JSON mode.
+     *
+     * @param array<string,string|bool> $payload
+     */
+    public function setJsonPayload(array $payload): void
+    {
+        $this->jsonPayload = $payload;
     }
 
     /**

@@ -98,6 +98,35 @@ class VersionCommandTest extends TestCase
         $this->assertStringContainsString('Latest Version: Unknown', $tester->getDisplay());
     }
 
+    public function testJsonOutputReportsVersionsAndAvailableUpdate(): void
+    {
+        $this->fileDriver->method('fileGetContents')->willReturn('{"version": "1.2.3"}');
+        $command = $this->createCommand([new Response(200, [], '{"tag_name": "v1.3.0"}')]);
+
+        $tester = new CommandTester($command);
+        $exitCode = $tester->execute(['--format' => 'json']);
+
+        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertSame(
+            ['module_version' => '1.2.3', 'latest_version' => 'v1.3.0', 'update_available' => true],
+            json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR),
+        );
+    }
+
+    public function testJsonOutputUsesNullForUnknownVersions(): void
+    {
+        $this->fileDriver->method('fileGetContents')->willReturn('{"version": "1.2.3"}');
+        $command = $this->createCommand([new Response(500, [], 'Server Error')]);
+
+        $tester = new CommandTester($command);
+        $tester->execute(['--json' => true]);
+
+        $this->assertSame(
+            ['module_version' => '1.2.3', 'latest_version' => null, 'update_available' => null],
+            json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR),
+        );
+    }
+
     /**
      * Build the command with a Guzzle client that replays canned responses
      * instead of calling the GitHub API.

@@ -36,6 +36,7 @@ class ListCommand extends AbstractCommand
             ->setName($this->getCommandName('theme', 'list'))
             ->setDescription('Lists all available Magento themes')
             ->setAliases(['frontend:list']);
+        $this->addFormatOption();
     }
 
     /**
@@ -48,6 +49,21 @@ class ListCommand extends AbstractCommand
     protected function executeCommand(InputInterface $input, OutputInterface $output): int
     {
         $themes = $this->themeList->getAllThemes();
+
+        if ($this->isJsonOutput()) {
+            $this->writeJson(array_map(
+                static fn($path, $theme): array => [
+                    'code' => $theme->getCode(),
+                    'title' => $theme->getThemeTitle(),
+                    'area' => $theme->getArea(),
+                    'path' => $path,
+                ],
+                array_keys($themes),
+                $themes,
+            ));
+
+            return Cli::RETURN_SUCCESS;
+        }
 
         if (empty($themes)) {
             $this->io->info('No themes found.');

@@ -192,6 +192,42 @@ class UpdateCommandTest extends TestCase
         $this->assertStringContainsString('Failed to process 1 theme(s): Vendor/broken', $display);
     }
 
+    public function testJsonOutputListsUpdatedSkippedAndFailedThemes(): void
+    {
+        $this->themePath->method('getPath')->willReturn('/path');
+        $this->dependencyUpdater->method('updateThemeDependencies')->willReturnOnConsecutiveCalls(
+            DependencyUpdateResult::Updated,
+            DependencyUpdateResult::Skipped,
+            DependencyUpdateResult::Failed,
+        );
+
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute([
+            'themeCodes' => ['Vendor/one', 'Vendor/two', 'Vendor/three'],
+            '--dry-run' => true,
+            '--format' => 'json',
+        ]);
+
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
+        /** @var array<string, mixed> $json */
+        $json = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertTrue($json['dry_run']);
+        $this->assertSame(['Vendor/one'], $json['updated']);
+        $this->assertSame(['Vendor/two'], $json['skipped']);
+        $this->assertSame(['Vendor/three'], $json['failed']);
+    }
+
+    public function testJsonOutputFailsWithoutThemeCodes(): void
+    {
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['--json' => true]);
+
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
+        /** @var array<string, string> $json */
+        $json = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertArrayHasKey('error', $json);
+    }
+
     private function createCommand(
         ?DependencyUpdater $dependencyUpdater = null,
         ?ThemePath $themePath = null,

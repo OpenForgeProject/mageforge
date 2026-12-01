@@ -41,6 +41,7 @@ class VersionCommand extends AbstractCommand
             ->setName($this->getCommandName('system', 'version'))
             ->setDescription('Displays the module version and the latest version')
             ->setAliases(['system:version']);
+        $this->addFormatOption();
     }
 
     /**
@@ -55,6 +56,16 @@ class VersionCommand extends AbstractCommand
         $moduleVersion = $this->getModuleVersion();
         $latestVersion = $this->getLatestVersion();
 
+        if ($this->isJsonOutput()) {
+            $this->writeJson([
+                'module_version' => $this->knownVersion($moduleVersion),
+                'latest_version' => $this->knownVersion($latestVersion),
+                'update_available' => $this->isUpdateAvailable($moduleVersion, $latestVersion),
+            ]);
+
+            return Cli::RETURN_SUCCESS;
+        }
+
         $this->io->title('MageForge Version Information');
         $this->io->section('Versions');
         $this->io->listing([
@@ -63,6 +74,33 @@ class VersionCommand extends AbstractCommand
         ]);
 
         return Cli::RETURN_SUCCESS;
+    }
+
+    /**
+     * Map the unknown placeholder to null
+     *
+     * @param string $version
+     * @return string|null
+     */
+    private function knownVersion(string $version): ?string
+    {
+        return $version === self::UNKNOWN_VERSION ? null : $version;
+    }
+
+    /**
+     * Check whether a newer release than the installed one exists
+     *
+     * @param string $moduleVersion
+     * @param string $latestVersion
+     * @return bool|null Null if either version is unknown
+     */
+    private function isUpdateAvailable(string $moduleVersion, string $latestVersion): ?bool
+    {
+        if ($moduleVersion === self::UNKNOWN_VERSION || $latestVersion === self::UNKNOWN_VERSION) {
+            return null;
+        }
+
+        return version_compare(ltrim($latestVersion, 'v'), ltrim($moduleVersion, 'v'), '>');
     }
 
     /**

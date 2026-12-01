@@ -648,4 +648,76 @@ class CompatibilityCheckCommandTest extends TestCase
         $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
         $this->assertStringContainsString('No Hyvä themes or modules with Tailwind sources', $tester->getDisplay());
     }
+
+    public function testJsonOutputContainsSummaryModulesAndTailwind4Findings(): void
+    {
+        $moduleData = [
+            'compatible' => false,
+            'hasWarnings' => false,
+            'scanResult' => ['files' => [], 'totalIssues' => 1, 'criticalIssues' => 1],
+            'moduleInfo' => ['name' => 'Vendor_Module', 'version' => '1.0.0', 'isHyvaAware' => false],
+        ];
+        $compatibleData = $moduleData;
+        $compatibleData['compatible'] = true;
+        $results = $this->makeResults([
+            'modules' => ['Vendor_Module' => $moduleData, 'Vendor_Ok' => $compatibleData],
+            'summary' => [
+                'total' => 2,
+                'compatible' => 1,
+                'incompatible' => 1,
+                'hyvaAware' => 0,
+                'criticalIssues' => 1,
+                'warningIssues' => 0,
+            ],
+            'hasIssues' => true,
+        ]);
+        $this->compatibilityChecker->method('check')->willReturn($results);
+        $this->compatibilityChecker->method('getDetailedIssues')->willReturn([
+            ['file' => 'view/a.js', 'issues' => [
+                ['description' => 'Uses jQuery', 'severity' => 'critical', 'line' => 3, 'pattern' => 'jquery'],
+            ]],
+        ]);
+        $this->tailwind4Checker->method('check')->willReturn([
+            'sections' => ['Theme A' => [
+                new Tailwind4Finding(Tailwind4Severity::Warning, 'Old config', 'Migrate it', 'tailwind.config.js', 4),
+            ]],
+            'themes' => 1,
+            'modules' => 0,
+            'errors' => 0,
+            'warnings' => 1,
+        ]);
+
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['--tailwind4' => true, '--format' => 'json']);
+
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
+        /**
+         * @var array{
+         *     summary: array{criticalIssues: int},
+         *     modules: array<int, array{status: string, files: array<int, array{file: string}>}>,
+         *     tailwind4: array{findings: array<int, array{location: string, severity: string}>}
+         * } $json
+         */
+        $json = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(1, $json['summary']['criticalIssues']);
+        $this->assertCount(1, $json['modules'], 'Compatible modules are hidden without --show-all');
+        $this->assertSame('incompatible', $json['modules'][0]['status']);
+        $this->assertSame('view/a.js', $json['modules'][0]['files'][0]['file']);
+        $this->assertSame('tailwind.config.js:4', $json['tailwind4']['findings'][0]['location']);
+        $this->assertSame('warning', $json['tailwind4']['findings'][0]['severity']);
+    }
+
+    public function testJsonOutputHasNullTailwind4WhenNotChecked(): void
+    {
+        $this->compatibilityChecker->method('check')->willReturn($this->makeResults());
+
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['--format' => 'json']);
+
+        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        /** @var array<string, mixed> $json */
+        $json = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertNull($json['tailwind4']);
+        $this->assertSame([], $json['modules']);
+    }
 }
