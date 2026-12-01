@@ -78,22 +78,32 @@ function computeEventPhases(entry) {
   return { inputDelay, processingTime, presentationDelay };
 }
 
+function intervalsOverlap(startA, endA, startB, endB, marginMs = 8) {
+  return startA < endB + marginMs && endA > startB - marginMs;
+}
+
 class PerformanceCollector {
   constructor() {
     /** @type {Array<object>} Long task entries (>50ms) */
     this.longTasks = [];
     /** @type {Array<object>} Long animation frame entries (Chrome 123+) */
     this.loafEntries = [];
-    /** @type {Array<object>} Slow interaction entries */
+    /** @type {Array<{startTime: number, endTime: number}>} MageForge-only LoAF intervals */
+    this.ignoredIntervals = [];
+    /** @type {Array<object>} Slow interaction entries (worst retained) */
     this.interactions = [];
     /** @type {{value: number, element: Element|null}|null} */
     this.lcp = null;
     /** @type {number|null} */
     this.fcp = null;
-    /** @type {number} */
+    /** @type {number} Official max session-window CLS */
     this.cls = 0;
+    this._clsSessionValue = 0;
+    this._clsSessionFirstTime = -1;
+    this._clsSessionLastTime = -1;
     /** @type {number} Timestamp cutoff when user clicks "Clear Recorded" */
     this.clearedAt = 0;
+    this._clearedInteractionBaseline = 0;
     /** @type {boolean} Pause recording while MageForge runs its own batch audits */
     this.paused = false;
     /** @type {Map<number, object>} Deduplicated INP interactions by interactionId */
@@ -172,7 +182,13 @@ class PerformanceCollector {
       .map(normalizeLoafScript)
       .sort((a, b) => b.duration - a.duration);
 
-    if (scripts.length > 0 && shopScripts.length === 0) return null;
+    if (scripts.length > 0 && shopScripts.length === 0) {
+      this._recordIgnoredInterval(
+        entry.startTime,
+        entry.startTime + entry.duration,
+      );
+      return null;
+    }
 
     const scriptsTotal = shopScripts.reduce((sum, s) => sum + s.duration, 0);
     const effectiveDuration = Math.max(
@@ -187,6 +203,11 @@ class PerformanceCollector {
       blockingDuration,
       scripts: shopScripts,
     };
+  }
+
+  _recordIgnoredInterval(startTime, endTime) {
+    this.ignoredIntervals.push({ startTime, endTime });
+    if (this.ignoredIntervals.length > 80) this.ignoredIntervals.shift();
   }
 
   _onLongTaskEntries(entries) {
@@ -231,7 +252,14 @@ class PerformanceCollector {
     if (prev && record.duration <= prev.duration) return false;
 
     this._seenInteractions.set(entry.interactionId, record);
-    this.interactions = Array.from(this._seenInteractions.values()).slice(-50);
+    const worstFirst = Array.from(this._seenInteractions.values()).sort(
+      (a, b) => b.duration - a.duration,
+    );
+    if (worstFirst.length > 50) {
+      const dropped = worstFirst.slice(50);
+      dropped.forEach((d) => this._seenInteractions.delete(d.interactionId));
+    }
+    this.interactions = worstFirst.slice(0, 50);
     return true;
   }
 
@@ -260,9 +288,27 @@ class PerformanceCollector {
       const sources = entry.sources || [];
       const onlyInternal =
         sources.length > 0 && sources.every((s) => isMageForgeNode(s.node));
-      if (!onlyInternal) this.cls += entry.value;
+      if (!onlyInternal) this._accumulateClsShift(entry);
     }
     this._scheduleNotify();
+  }
+
+  _accumulateClsShift(entry) {
+    const withinGap =
+      this._clsSessionFirstTime >= 0 &&
+      entry.startTime - this._clsSessionLastTime < 1000 &&
+      entry.startTime - this._clsSessionFirstTime < 5000;
+
+    if (withinGap) {
+      this._clsSessionValue += entry.value;
+    } else {
+      this._clsSessionFirstTime = entry.startTime;
+      this._clsSessionValue = entry.value;
+    }
+    this._clsSessionLastTime = entry.startTime;
+    if (this._clsSessionValue > this.cls) {
+      this.cls = this._clsSessionValue;
+    }
   }
 
   _observe(type, opts, callback) {
@@ -308,11 +354,29 @@ class PerformanceCollector {
    */
   clearRecorded() {
     this.clearedAt = performance.now();
+    this._clearedInteractionBaseline =
+      typeof performance.interactionCount === "number"
+        ? performance.interactionCount
+        : 0;
     this.longTasks = [];
     this.loafEntries = [];
+    this.ignoredIntervals = [];
     this.interactions = [];
     this._seenInteractions.clear();
     this._scheduleNotify();
+  }
+
+  _isLongTaskSuppressed(lt, loafBlockers) {
+    const ltEnd = lt.startTime + lt.duration;
+    const inIgnored = this.ignoredIntervals.some((iv) =>
+      intervalsOverlap(lt.startTime, ltEnd, iv.startTime, iv.endTime),
+    );
+    if (inIgnored) return true;
+
+    return loafBlockers.some((f) => {
+      const fEnd = f.startTime + (f.frameDuration || f.duration);
+      return intervalsOverlap(lt.startTime, ltEnd, f.startTime, fEnd);
+    });
   }
 
   /**
@@ -322,8 +386,6 @@ class PerformanceCollector {
    */
   getMergedBlockers() {
     const blockers = [];
-
-    // Prefer LoAF entries where blockingDuration > 0 or duration > 50ms
     const loafBlockers = this.loafEntries.filter(
       (f) => f.duration > 50 || f.blockingDuration > 0,
     );
@@ -342,35 +404,28 @@ class PerformanceCollector {
       });
     });
 
-    // Add longtask entries that do not overlap an already-captured LoAF frame
     this.longTasks.forEach((lt) => {
-      const ltEnd = lt.startTime + lt.duration;
-      const overlapsLoaf = loafBlockers.some((f) => {
-        const fEnd = f.startTime + f.duration;
-        return lt.startTime < fEnd + 8 && ltEnd > f.startTime - 8;
+      if (this._isLongTaskSuppressed(lt, loafBlockers)) return;
+      blockers.push({
+        kind: "longtask",
+        startTime: lt.startTime,
+        duration: lt.duration,
+        blockingDuration: lt.blockingDuration,
+        scripts: lt.containerSrc
+          ? [
+              {
+                sourceURL: lt.containerSrc,
+                shortSource: shortenResourceUrl(lt.containerSrc),
+                functionName: "",
+                invoker: lt.containerName || "",
+                invokerType: "container",
+                duration: Math.round(lt.duration),
+                forcedLayoutMs: 0,
+              },
+            ]
+          : [],
+        forcedLayoutMs: 0,
       });
-      if (!overlapsLoaf) {
-        blockers.push({
-          kind: "longtask",
-          startTime: lt.startTime,
-          duration: lt.duration,
-          blockingDuration: lt.blockingDuration,
-          scripts: lt.containerSrc
-            ? [
-                {
-                  sourceURL: lt.containerSrc,
-                  shortSource: shortenResourceUrl(lt.containerSrc),
-                  functionName: "",
-                  invoker: lt.containerName || "",
-                  invokerType: "container",
-                  duration: Math.round(lt.duration),
-                  forcedLayoutMs: 0,
-                },
-              ]
-            : [],
-          forcedLayoutMs: 0,
-        });
-      }
     });
 
     return blockers.sort((a, b) => b.duration - a.duration);
@@ -418,6 +473,24 @@ class PerformanceCollector {
     };
   }
 
+  _computeInpPercentile(sortedInteractions) {
+    if (sortedInteractions.length === 0) return null;
+    const browserCount =
+      typeof performance.interactionCount === "number"
+        ? Math.max(
+            0,
+            performance.interactionCount - this._clearedInteractionBaseline,
+          )
+        : 0;
+    const totalInteractions = Math.max(sortedInteractions.length, browserCount);
+    // Web Vitals p98: ignore 1 outlier per 50 total interactions
+    const p98Index = Math.min(
+      sortedInteractions.length - 1,
+      Math.floor(totalInteractions / 50),
+    );
+    return Math.round(sortedInteractions[p98Index].duration);
+  }
+
   /**
    * Compute full snapshot of Main-Thread Blockers, Render-Blocking assets, INP & CWV.
    */
@@ -441,9 +514,7 @@ class PerformanceCollector {
     const sortedInteractions = [...this.interactions].sort(
       (a, b) => b.duration - a.duration,
     );
-    const inp = sortedInteractions.length
-      ? Math.round(sortedInteractions[0].duration)
-      : null;
+    const inp = this._computeInpPercentile(sortedInteractions);
 
     const renderBlocking = this.getRenderBlockingResources();
     const nav = this.getNavigationTimings();

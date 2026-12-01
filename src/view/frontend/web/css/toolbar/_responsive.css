@@ -30,6 +30,9 @@
   }
 
   .mageforge-toolbar-menu,
+  .mageforge-toolbar:not([data-panel-mode="docked"]) .mageforge-toolbar-menu,
+  .mageforge-toolbar:not([data-panel-mode="docked"])[data-position$="right"]
+    .mageforge-toolbar-menu,
   .mageforge-toolbar[data-panel-mode="docked"] .mageforge-toolbar-menu {
     position: fixed;
     left: 10px;
@@ -44,6 +47,8 @@
   }
 
   .mageforge-toolbar[data-position^="top"] .mageforge-toolbar-menu,
+  .mageforge-toolbar:not([data-panel-mode="docked"])[data-position^="top"]
+    .mageforge-toolbar-menu,
   .mageforge-toolbar[data-panel-mode="docked"][data-position^="top"]
     .mageforge-toolbar-menu {
     bottom: auto;

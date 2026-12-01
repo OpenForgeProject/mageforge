@@ -54,7 +54,10 @@ export const blockExplorerMethods = {
           data.override === "1" ||
           Boolean(data.template && data.template.startsWith("app/design/"));
         const isUncacheable = data.cache?.cacheable === false;
-        const renderMs = parseFloat(data.performance?.renderTime || "0") || 0;
+        const normalizedRenderTime = String(
+          data.performance?.renderTime || "0",
+        ).replace(/,/g, "");
+        const renderMs = parseFloat(normalizedRenderTime) || 0;
 
         entries.push({
           el,
