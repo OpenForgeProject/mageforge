@@ -67,6 +67,7 @@ function _registerMageforgeToolbar() {
 
     init() {
       this.createToolbar();
+      this.initProfilerSubscription();
       this.setTheme(this._resolveInitialTheme());
       this.setPanelMode(this._resolveInitialPanelMode());
       this.setDockPosition(this._resolveInitialPosition());
@@ -144,6 +145,7 @@ function _registerMageforgeToolbar() {
         );
         this._ideSettingsSyncHandler = null;
       }
+      this.destroyProfilerSubscription();
       this.deactivateAllAudits();
       this.activeAudits.clear();
       this.destroyToolbar();

@@ -8,6 +8,7 @@ import {
   ICON_HOME,
   ICON_INSPECTOR,
   ICON_BLOCKS,
+  ICON_PROFILER,
   ICON_SETTINGS,
   ICON_SEARCH,
   ICON_CLOSE,
@@ -325,6 +326,7 @@ export const buildMethods = {
       blocksBadgeSlot.appendChild(countBadge);
     }
     nav.appendChild(blocksTab);
+    nav.appendChild(this._buildNavTab("profiler", ICON_PROFILER, "Profiler"));
 
     const auditsLabel = document.createElement("div");
     auditsLabel.className = "mageforge-nav-section-label";
@@ -505,6 +507,40 @@ export const buildMethods = {
     blocksPanel.appendChild(blocksHeader);
     blocksPanel.appendChild(this._buildBlocksPanel());
     wrapper.appendChild(blocksPanel);
+
+    // 3b. Live Main-Thread & Performance Profiler Panel
+    const profilerPanel = this._buildPanel("profiler");
+    profilerPanel.setAttribute("hidden", "");
+    const profilerHeader = this._buildPanelHeader(
+      "Main-Thread & Vitals Profiler",
+      "Browser PerformanceObserver telemetry (LoAF, TBT, INP & blocking assets)",
+    );
+    const profilerActions = profilerHeader.querySelector(
+      ".mageforge-panel-header-actions",
+    );
+    const refreshProfBtn = document.createElement("button");
+    refreshProfBtn.type = "button";
+    refreshProfBtn.className = "mageforge-btn-secondary";
+    refreshProfBtn.innerHTML = `${ICON_RESET} Refresh`;
+    refreshProfBtn.onclick = (e) => {
+      e.stopPropagation();
+      this.renderProfilerContent();
+    };
+    const clearProfBtn = document.createElement("button");
+    clearProfBtn.type = "button";
+    clearProfBtn.className = "mageforge-btn-secondary";
+    clearProfBtn.textContent = "Clear Tasks";
+    clearProfBtn.title =
+      "Clear recorded tasks & interactions to profile a fresh user action";
+    clearProfBtn.onclick = (e) => {
+      e.stopPropagation();
+      this.clearProfilerRecorded();
+    };
+    profilerActions.appendChild(refreshProfBtn);
+    profilerActions.appendChild(clearProfBtn);
+    profilerPanel.appendChild(profilerHeader);
+    profilerPanel.appendChild(this._buildProfilerPanel());
+    wrapper.appendChild(profilerPanel);
 
     // 4. Audit Category Panels
     this.getAuditGroups().forEach((group) => {
@@ -860,7 +896,7 @@ export const buildMethods = {
     const heroDesc = document.createElement("p");
     heroDesc.className = "mageforge-overview-hero-desc";
     heroDesc.textContent =
-      "Run all 26 accessibility, SEO, performance, HTML quality & schema checks across the current DOM.";
+      "Run all 27 accessibility, SEO, performance, HTML quality & schema checks across the current DOM.";
 
     const btnRow = document.createElement("div");
     btnRow.className = "mageforge-overview-hero-btns";
@@ -1152,6 +1188,8 @@ export const buildMethods = {
 
     if (key === "blocks") {
       this.refreshBlocksList();
+    } else if (key === "profiler") {
+      this.renderProfilerContent();
     } else if (key === "settings") {
       this.refreshSettingsIdeCard();
     }

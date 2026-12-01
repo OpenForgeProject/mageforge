@@ -3,6 +3,7 @@ import { scoreMethods } from "./ui/score.js";
 import { itemMethods } from "./ui/items.js";
 import { controls } from "./ui/controls.js";
 import { blockExplorerMethods } from "./ui/blocks.js";
+import { profilerMethods } from "./ui/profiler.js";
 import { settingsMethods } from "./ui/settings.js";
 
 export const uiMethods = {
@@ -11,5 +12,6 @@ export const uiMethods = {
   ...itemMethods,
   ...controls,
   ...blockExplorerMethods,
+  ...profilerMethods,
   ...settingsMethods,
 };

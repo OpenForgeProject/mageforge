@@ -74,7 +74,8 @@
     display: none;
   }
 
-  .mageforge-quick-stats-grid {
+  .mageforge-quick-stats-grid,
+  .mageforge-profiler-kpi-grid {
     grid-template-columns: repeat(2, 1fr);
   }
 

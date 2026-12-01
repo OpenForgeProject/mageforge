@@ -3,6 +3,7 @@
  */
 
 import { audits, auditGroups } from "./audits/index.js";
+import { performanceCollector } from "./profiler-collector.js";
 
 // Allow async DOM mutations to settle; 200ms gives async audits enough
 // time to finish after synchronous mutations (typically 1–2 frames = 16ms).
@@ -115,6 +116,7 @@ export const auditMethods = {
 
     try {
       this._batchRunning = true;
+      performanceCollector.paused = true;
       this.deactivateAllAudits();
 
       audits.forEach((audit) => {
@@ -141,6 +143,7 @@ export const auditMethods = {
 
       this.updateHomeSummary();
     } finally {
+      performanceCollector.paused = false;
       this._batchRunning = false;
       btn.disabled = false;
       btn.classList.remove("mageforge-running");
@@ -160,6 +163,7 @@ export const auditMethods = {
 
     try {
       this._batchRunning = true;
+      performanceCollector.paused = true;
       const groupAudits = audits.filter((a) => a.group === groupKey);
 
       // Deactivate existing audits in this group
@@ -185,6 +189,7 @@ export const auditMethods = {
       this.updateGroupScore(groupKey, this._calcScore(groupAudits));
       this.updateHomeSummary();
     } finally {
+      performanceCollector.paused = false;
       this._batchRunning = false;
       btn.disabled = false;
       btn.classList.remove("mageforge-running");
