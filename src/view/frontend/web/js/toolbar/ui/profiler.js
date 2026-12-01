@@ -10,6 +10,11 @@
 import { performanceCollector } from "../profiler-collector.js";
 import { getReadableSelector } from "../audits/highlight.js";
 import { ICON_PROFILER } from "./constants.js";
+import {
+  buildAjaxMonitorSection,
+  buildClsCulpritsSection,
+  buildTtfbAndLcpSection,
+} from "./profiler-sections.js";
 
 function formatBytes(bytes) {
   if (!bytes || bytes <= 0) return "cached / 0 B";
@@ -140,6 +145,36 @@ export const profilerMethods = {
     this.renderProfilerContent(snap);
   },
 
+  _getProfilerFilterOptions(snap) {
+    return [
+      ["all", "All"],
+      ["ttfb-lcp", "TTFB & LCP"],
+      ["blockers", `Main-Thread (${snap.blockers.length})`],
+      ["cls", `CLS (${snap.clsCulprits.length})`],
+      ["ajax", `AJAX (${snap.ajaxRequests.length})`],
+      ["blocking-res", `Blocking (${snap.renderBlocking.length})`],
+      ["inp", `INP (${snap.interactions.length})`],
+    ];
+  },
+
+  _appendFilteredProfilerSections(body, snap, activeFilter) {
+    const buildEmpty = (msg) => this._buildProfilerEmptyNote(msg);
+    const sections = [
+      ["ttfb-lcp", () => buildTtfbAndLcpSection(snap, buildEmpty)],
+      ["blockers", () => this._buildBlockersSection(snap)],
+      ["cls", () => buildClsCulpritsSection(snap, buildEmpty)],
+      ["ajax", () => buildAjaxMonitorSection(snap, buildEmpty)],
+      ["blocking-res", () => this._buildRenderBlockingSection(snap)],
+      ["inp", () => this._buildInteractionsSection(snap)],
+    ];
+
+    sections.forEach(([key, buildFn]) => {
+      if (activeFilter === "all" || activeFilter === key) {
+        body.appendChild(buildFn());
+      }
+    });
+  },
+
   /**
    * Render complete Profiler view from current snapshot.
    */
@@ -149,18 +184,12 @@ export const profilerMethods = {
 
     if (!this._profilerBodyEl || !this._profilerFilterBar) return;
 
-    // 1. Rebuild Filter Pills with live counts
     this._profilerFilterBar.innerHTML = "";
     const pills = document.createElement("div");
     pills.className = "mageforge-filter-pills";
     const activeFilter = this._profilerFilter || "all";
 
-    [
-      ["all", "All Signals"],
-      ["blockers", `Main-Thread (${snap.blockers.length})`],
-      ["blocking-res", `Render-Blocking (${snap.renderBlocking.length})`],
-      ["inp", `Interactions (${snap.interactions.length})`],
-    ].forEach(([key, label]) => {
+    this._getProfilerFilterOptions(snap).forEach(([key, label]) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className =
@@ -175,25 +204,10 @@ export const profilerMethods = {
     });
     this._profilerFilterBar.appendChild(pills);
 
-    // 2. Render Body
     const body = this._profilerBodyEl;
     body.innerHTML = "";
-
-    // KPI Grid (6 metrics)
     body.appendChild(this._buildProfilerKpiGrid(snap));
-
-    // Render selected sections
-    if (activeFilter === "all" || activeFilter === "blockers") {
-      body.appendChild(this._buildBlockersSection(snap));
-    }
-
-    if (activeFilter === "all" || activeFilter === "blocking-res") {
-      body.appendChild(this._buildRenderBlockingSection(snap));
-    }
-
-    if (activeFilter === "all" || activeFilter === "inp") {
-      body.appendChild(this._buildInteractionsSection(snap));
-    }
+    this._appendFilteredProfilerSections(body, snap, activeFilter);
   },
 
   _getProfilerKpiDefinitions(snap) {

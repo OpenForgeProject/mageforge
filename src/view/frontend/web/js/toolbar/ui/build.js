@@ -513,7 +513,7 @@ export const buildMethods = {
     profilerPanel.setAttribute("hidden", "");
     const profilerHeader = this._buildPanelHeader(
       "Main-Thread & Vitals Profiler",
-      "Browser PerformanceObserver telemetry (LoAF, TBT, INP & blocking assets)",
+      "TTFB & LCP waterfalls, CLS block culprits, Magento AJAX & Main-Thread LoAF",
     );
     const profilerActions = profilerHeader.querySelector(
       ".mageforge-panel-header-actions",

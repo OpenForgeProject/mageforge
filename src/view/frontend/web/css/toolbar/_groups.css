@@ -852,6 +852,136 @@
   color: var(--mageforge-text-muted);
 }
 
+/* Stacked Multi-Phase Waterfall Bar & Legend (TTFB & LCP Breakdown) */
+.mageforge-waterfall-bar {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  height: 8px;
+  border-radius: var(--mageforge-radius-full);
+  background: var(--mageforge-surface-inset, var(--mageforge-border-color));
+  overflow: hidden;
+  gap: 1px;
+}
+
+.mageforge-waterfall-seg {
+  height: 100%;
+  min-width: 3px;
+  transition: width 0.2s ease;
+}
+
+.mageforge-waterfall-seg--blue {
+  background: var(--mageforge-color-blue);
+}
+
+.mageforge-waterfall-seg--cyan {
+  background: var(--mageforge-color-cyan);
+}
+
+.mageforge-waterfall-seg--amber {
+  background: var(--mageforge-color-amber);
+}
+
+.mageforge-waterfall-seg--purple {
+  background: var(--mageforge-color-purple);
+}
+
+.mageforge-waterfall-seg--green {
+  background: var(--mageforge-color-green);
+}
+
+.mageforge-waterfall-seg--red {
+  background: var(--mageforge-color-red);
+}
+
+.mageforge-waterfall-legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 12px;
+  margin-top: 2px;
+}
+
+.mageforge-waterfall-legend-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  min-width: 0;
+}
+
+.mageforge-waterfall-legend-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--mageforge-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mageforge-waterfall-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--mageforge-radius-full);
+  flex-shrink: 0;
+}
+
+.mageforge-waterfall-dot--blue {
+  background: var(--mageforge-color-blue);
+}
+
+.mageforge-waterfall-dot--cyan {
+  background: var(--mageforge-color-cyan);
+}
+
+.mageforge-waterfall-dot--amber {
+  background: var(--mageforge-color-amber);
+}
+
+.mageforge-waterfall-dot--purple {
+  background: var(--mageforge-color-purple);
+}
+
+.mageforge-waterfall-dot--green {
+  background: var(--mageforge-color-green);
+}
+
+.mageforge-waterfall-dot--red {
+  background: var(--mageforge-color-red);
+}
+
+.mageforge-waterfall-legend-val {
+  font-family: var(--mageforge-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--mageforge-text-primary);
+  flex-shrink: 0;
+}
+
+.mageforge-profiler-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 5px;
+  border-top: 1px solid var(--mageforge-border-color);
+  flex-wrap: wrap;
+}
+
+.mageforge-profiler-block-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-family: var(--mageforge-font-mono);
+  font-size: 11px;
+  color: var(--mageforge-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .mageforge-profiler-empty {
   display: flex;
   align-items: center;

@@ -66,6 +66,59 @@ function classifyResourceKind(resource) {
   return initType.toUpperCase();
 }
 
+function classifyAjaxKind(url) {
+  try {
+    const parsed = new URL(url, location.origin);
+    if (parsed.origin !== location.origin) return "3rd-Party";
+    const p = parsed.pathname.toLowerCase();
+    if (p.includes("/customer/section/load")) return "customer-data";
+    if (p.includes("/graphql")) return "GraphQL";
+    if (p.includes("/rest/")) return "REST";
+    if (p.includes("/checkout/")) return "Checkout";
+    return "AJAX";
+  } catch (_) {
+    return "AJAX";
+  }
+}
+
+function shortenTemplateName(tpl) {
+  if (!tpl) return "";
+  const parts = tpl.split("/");
+  return parts.slice(-2).join("/");
+}
+
+function resolveMagentoBlockInfo(node) {
+  if (!node || typeof node.closest !== "function") return null;
+  const blockEl = node.closest("[data-mageforge-block]");
+  const raw = blockEl?.getAttribute("data-mageforge-block");
+  if (!raw) return null;
+
+  try {
+    const data = JSON.parse(raw);
+    const tpl = data.template || "";
+    return {
+      blockEl,
+      alias: data.alias || "",
+      module: data.module || "",
+      template: tpl,
+      shortTemplate: shortenTemplateName(tpl),
+      isOverride: data.override === "1" || tpl.startsWith("app/design/"),
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function computeRectDelta(source) {
+  const prev = source.previousRect;
+  const curr = source.currentRect;
+  if (!prev || !curr) return { dx: 0, dy: 0 };
+  return {
+    dx: Math.round(Math.abs(curr.left - prev.left)),
+    dy: Math.round(Math.abs(curr.top - prev.top)),
+  };
+}
+
 function computeEventPhases(entry) {
   const procStart = entry.processingStart || entry.startTime;
   const procEnd = entry.processingEnd || entry.startTime;
@@ -76,6 +129,58 @@ function computeEventPhases(entry) {
     entry.duration - inputDelay - processingTime,
   );
   return { inputDelay, processingTime, presentationDelay };
+}
+
+function spanMs(endVal, startVal) {
+  return Math.max(0, Math.round((endVal || 0) - (startVal || 0)));
+}
+
+function normalizeServerTiming(entries) {
+  if (!Array.isArray(entries)) return [];
+  return entries.map((st) => ({
+    name: st.name || "server",
+    duration: Math.round(st.duration || 0),
+    description: st.description || "",
+  }));
+}
+
+function emptyNavigationTimings() {
+  return {
+    ttfb: null,
+    redirectMs: 0,
+    redirectCount: 0,
+    dnsMs: 0,
+    connectMs: 0,
+    backendMs: 0,
+    downloadMs: 0,
+    totalResponseEndMs: 0,
+    protocol: "",
+    transferSize: 0,
+    decodedBodySize: 0,
+    deliveryType: "",
+    serverTiming: [],
+    domInteractive: null,
+    load: null,
+  };
+}
+
+function isTrackableAjaxEntry(r, clearedAt) {
+  const isXhrOrFetch =
+    r.initiatorType === "fetch" || r.initiatorType === "xmlhttprequest";
+  return isXhrOrFetch && r.startTime >= clearedAt && !isMageForgeUrl(r.name);
+}
+
+function mapAjaxResourceEntry(r) {
+  return {
+    url: r.name,
+    shortUrl: shortenResourceUrl(r.name),
+    kind: classifyAjaxKind(r.name),
+    status: r.responseStatus || 0,
+    duration: Math.round(r.duration || 0),
+    transferSize: r.transferSize || r.encodedBodySize || 0,
+    decodedBodySize: r.decodedBodySize || 0,
+    startTime: Math.round(r.startTime || 0),
+  };
 }
 
 function intervalsOverlap(startA, endA, startB, endB, marginMs = 8) {
@@ -101,6 +206,8 @@ class PerformanceCollector {
     this._clsSessionValue = 0;
     this._clsSessionFirstTime = -1;
     this._clsSessionLastTime = -1;
+    /** @type {Map<Element, {node: Element, score: number, shifts: number, maxDx: number, maxDy: number}>} */
+    this._clsCulprits = new Map();
     /** @type {number} Timestamp cutoff when user clicks "Clear Recorded" */
     this.clearedAt = 0;
     this._clearedInteractionBaseline = 0;
@@ -139,6 +246,21 @@ class PerformanceCollector {
       );
     }
     this._startCoreWebVitalsObservers(supported);
+    if (supported.includes("resource")) {
+      this._observe("resource", {}, (entries) =>
+        this._onResourceEntries(entries),
+      );
+    }
+  }
+
+  _onResourceEntries(entries) {
+    const hasRelevantAjax = entries.some(
+      (r) =>
+        (r.initiatorType === "fetch" || r.initiatorType === "xmlhttprequest") &&
+        r.startTime >= this.clearedAt &&
+        !isMageForgeUrl(r.name),
+    );
+    if (hasRelevantAjax) this._scheduleNotify();
   }
 
   _startCoreWebVitalsObservers(supported) {
@@ -268,6 +390,8 @@ class PerformanceCollector {
     if (!last || isMageForgeNode(last.element)) return;
     this.lcp = {
       value: last.renderTime || last.loadTime || last.startTime,
+      url: last.url || "",
+      size: last.size || 0,
       element: last.element || null,
     };
     this._scheduleNotify();
@@ -284,13 +408,43 @@ class PerformanceCollector {
 
   _onLayoutShiftEntries(entries) {
     for (const entry of entries) {
-      if (entry.hadRecentInput) continue;
+      if (this.paused || entry.startTime < this.clearedAt) continue;
+      if (entry.hadRecentInput || entry.value <= 0) continue;
       const sources = entry.sources || [];
       const onlyInternal =
         sources.length > 0 && sources.every((s) => isMageForgeNode(s.node));
-      if (!onlyInternal) this._accumulateClsShift(entry);
+      if (onlyInternal) continue;
+      this._accumulateClsShift(entry);
+      this._recordClsSources(entry);
     }
     this._scheduleNotify();
+  }
+
+  _recordClsSources(entry) {
+    const valid = (entry.sources || []).filter(
+      (s) => s.node && s.node.nodeType === 1 && !isMageForgeNode(s.node),
+    );
+    if (valid.length === 0) return;
+
+    const perSourceScore = entry.value / valid.length;
+    for (const src of valid) {
+      const { dx, dy } = computeRectDelta(src);
+      const existing = this._clsCulprits.get(src.node);
+      if (existing) {
+        existing.score += perSourceScore;
+        existing.shifts += 1;
+        existing.maxDx = Math.max(existing.maxDx, dx);
+        existing.maxDy = Math.max(existing.maxDy, dy);
+      } else {
+        this._clsCulprits.set(src.node, {
+          node: src.node,
+          score: perSourceScore,
+          shifts: 1,
+          maxDx: dx,
+          maxDy: dy,
+        });
+      }
+    }
   }
 
   _accumulateClsShift(entry) {
@@ -319,12 +473,11 @@ class PerformanceCollector {
       obs.observe({ type, ...opts });
       this._observers.push(obs);
     } catch (_) {
-      // Browser may reject specific options (e.g. durationThreshold); retry minimal
       try {
         const obs = new PerformanceObserver((list) =>
           callback(list.getEntries()),
         );
-        obs.observe({ entryTypes: [type] });
+        obs.observe({ type });
         this._observers.push(obs);
       } catch (__) {
         // Unsupported entryType
@@ -363,6 +516,11 @@ class PerformanceCollector {
     this.ignoredIntervals = [];
     this.interactions = [];
     this._seenInteractions.clear();
+    this.cls = 0;
+    this._clsSessionValue = 0;
+    this._clsSessionFirstTime = -1;
+    this._clsSessionLastTime = -1;
+    this._clsCulprits.clear();
     this._scheduleNotify();
   }
 
@@ -457,20 +615,114 @@ class PerformanceCollector {
   }
 
   /**
-   * Read Navigation Timing breakdown (TTFB, DOM Interactive, Load).
+   * Read Navigation Timing breakdown (TTFB phases, protocol, HTML payload & Server-Timing).
    */
   getNavigationTimings() {
     const nav = performance.getEntriesByType?.("navigation")?.[0];
-    if (!nav) return { ttfb: null, domInteractive: null, load: null };
+    if (!nav) return emptyNavigationTimings();
+
     return {
-      ttfb:
-        nav.responseStart > 0
-          ? Math.round(nav.responseStart - nav.requestStart)
-          : null,
+      ttfb: nav.responseStart > 0 ? Math.round(nav.responseStart) : null,
+      redirectMs: spanMs(nav.redirectEnd, nav.redirectStart),
+      redirectCount: nav.redirectCount || 0,
+      dnsMs: spanMs(nav.domainLookupEnd, nav.domainLookupStart),
+      connectMs: spanMs(nav.connectEnd, nav.connectStart),
+      backendMs: spanMs(nav.responseStart, nav.requestStart),
+      downloadMs: spanMs(nav.responseEnd, nav.responseStart),
+      totalResponseEndMs: Math.max(1, Math.round(nav.responseEnd || 1)),
+      protocol: nav.nextHopProtocol || "",
+      transferSize: nav.transferSize || 0,
+      decodedBodySize: nav.decodedBodySize || 0,
+      deliveryType: nav.deliveryType || "",
+      serverTiming: normalizeServerTiming(nav.serverTiming),
       domInteractive:
         nav.domInteractive > 0 ? Math.round(nav.domInteractive) : null,
       load: nav.loadEventEnd > 0 ? Math.round(nav.loadEventEnd) : null,
     };
+  }
+
+  _findMatchingLcpResource(url, lcpTime) {
+    if (!url || !performance.getEntriesByType) return null;
+    const entries = performance.getEntriesByType("resource") || [];
+    return (
+      entries.find((r) => r.name === url && r.responseEnd <= lcpTime + 24) ||
+      entries.find((r) => r.name === url) ||
+      null
+    );
+  }
+
+  /**
+   * Compute Google's 4-part LCP breakdown + Magento Block & DOM attribute hints.
+   */
+  getLcpDetails(nav) {
+    if (!this.lcp) return null;
+    const totalMs = Math.max(1, Math.round(this.lcp.value));
+    const ttfbMs = Math.min(totalMs, Math.max(0, nav.ttfb ?? 0));
+    const res = this._findMatchingLcpResource(this.lcp.url, this.lcp.value);
+
+    const loadDelayMs = res
+      ? Math.max(0, Math.round(res.startTime - ttfbMs))
+      : 0;
+    const loadDurationMs = res
+      ? Math.max(0, Math.round(res.responseEnd - res.startTime))
+      : 0;
+    const renderDelayMs = Math.max(
+      0,
+      totalMs - ttfbMs - loadDelayMs - loadDurationMs,
+    );
+
+    const el = this.lcp.element;
+    const isLazyImg =
+      el?.tagName === "IMG" &&
+      (el.loading === "lazy" || el.getAttribute("loading") === "lazy");
+    const fetchPriority = el?.getAttribute?.("fetchpriority") || "";
+
+    return {
+      totalMs,
+      ttfbMs,
+      loadDelayMs,
+      loadDurationMs,
+      renderDelayMs,
+      url: this.lcp.url || "",
+      shortUrl: this.lcp.url ? shortenResourceUrl(this.lcp.url) : "",
+      isResourceBacked: Boolean(res || this.lcp.url),
+      isLazyImg,
+      fetchPriority,
+      element: el,
+      blockInfo: resolveMagentoBlockInfo(el),
+    };
+  }
+
+  /**
+   * Return top CLS culprit DOM nodes mapped to their enclosing Magento blocks.
+   */
+  getClsCulprits() {
+    return Array.from(this._clsCulprits.values())
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 10)
+      .map((item) => ({
+        node: item.node,
+        score: Number(item.score.toFixed(4)),
+        shifts: item.shifts,
+        maxDx: item.maxDx,
+        maxDy: item.maxDy,
+        blockInfo: resolveMagentoBlockInfo(item.node),
+      }));
+  }
+
+  /**
+   * Collect live Magento XHR / Fetch / GraphQL / customer-data requests.
+   */
+  getAjaxRequests() {
+    if (typeof performance === "undefined" || !performance.getEntriesByType) {
+      return [];
+    }
+    const entries = performance.getEntriesByType("resource") || [];
+    return entries
+      .filter((r) => isTrackableAjaxEntry(r, this.clearedAt))
+      .map(mapAjaxResourceEntry)
+      .sort((a, b) => b.duration - a.duration)
+      .slice(0, 20);
   }
 
   _computeInpPercentile(sortedInteractions) {
@@ -518,6 +770,9 @@ class PerformanceCollector {
 
     const renderBlocking = this.getRenderBlockingResources();
     const nav = this.getNavigationTimings();
+    const lcpDetails = this.getLcpDetails(nav);
+    const clsCulprits = this.getClsCulprits();
+    const ajaxRequests = this.getAjaxRequests();
 
     return {
       capabilities: {
@@ -534,11 +789,15 @@ class PerformanceCollector {
       inp,
       lcp: this.lcp ? Math.round(this.lcp.value) : null,
       lcpElement: this.lcp?.element || null,
+      lcpDetails,
       fcp: this.fcp !== null ? Math.round(this.fcp) : null,
       cls: Number(this.cls.toFixed(3)),
+      clsCulprits,
       ttfb: nav.ttfb,
+      navigation: nav,
       blockers,
       renderBlocking,
+      ajaxRequests,
       interactions: sortedInteractions.slice(0, 15),
     };
   }
