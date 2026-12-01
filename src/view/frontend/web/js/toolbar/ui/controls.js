@@ -8,6 +8,12 @@ export const controls = {
   },
 
   openMenu(targetTab = null) {
+    if (!this.menuOpen) {
+      this._restoreFocusEl =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+    }
     if (targetTab) {
       this.switchTab(targetTab);
     } else if (this.activeTab === "blocks") {
@@ -22,7 +28,7 @@ export const controls = {
     }
   },
 
-  closeMenu() {
+  closeMenu(restoreFocus = false) {
     this.menuOpen = false;
     this.menu.classList.remove("mageforge-menu-open");
     this.burgerButton.classList.remove("mageforge-active");
@@ -33,6 +39,13 @@ export const controls = {
         detail: { element: null },
       }),
     );
+    if (restoreFocus) {
+      const fallback = this._restoreFocusEl?.isConnected
+        ? this._restoreFocusEl
+        : this.burgerButton;
+      fallback?.focus?.();
+    }
+    this._restoreFocusEl = null;
   },
 
   /**
@@ -46,7 +59,7 @@ export const controls = {
       this.menu.querySelectorAll(
         'button:not([disabled]):not([tabindex="-1"]), [href]:not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])',
       ),
-    ).filter((el) => !el.closest("[hidden]"));
+    ).filter((el) => !el.closest("[hidden]") && el.getClientRects().length > 0);
   },
 
   /**
@@ -57,7 +70,7 @@ export const controls = {
     this._focusTrapHandler = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        this.closeMenu();
+        this.closeMenu(true);
         return;
       }
       if (e.key !== "Tab") return;
@@ -76,6 +89,13 @@ export const controls = {
       }
     };
     this.menu.addEventListener("keydown", this._focusTrapHandler);
+    requestAnimationFrame(() => {
+      if (!this.menuOpen || this.panelMode === "docked") return;
+      if (this.menu && !this.menu.contains(document.activeElement)) {
+        const focusable = this._getFocusableEls();
+        if (focusable.length) focusable[0].focus();
+      }
+    });
   },
 
   /**

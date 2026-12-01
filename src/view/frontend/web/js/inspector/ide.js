@@ -194,7 +194,9 @@ export const ideMethods = {
     }
 
     window.dispatchEvent(
-      new CustomEvent("mageforge:toolbar:ide-settings-updated"),
+      new CustomEvent("mageforge:toolbar:ide-settings-updated", {
+        detail: { source: "inspector", ideSettings: this.ideSettings },
+      }),
     );
   },
 
@@ -240,7 +242,9 @@ export const ideMethods = {
       // Ignore sessionStorage errors
     }
     window.dispatchEvent(
-      new CustomEvent("mageforge:toolbar:ide-settings-updated"),
+      new CustomEvent("mageforge:toolbar:ide-settings-updated", {
+        detail: { source: "inspector", selectedTheme: themeCode },
+      }),
     );
   },
 

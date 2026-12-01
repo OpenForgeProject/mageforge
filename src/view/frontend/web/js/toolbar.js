@@ -108,10 +108,9 @@ function _registerMageforgeToolbar() {
       );
 
       // Keep Settings IDE card synced when edited inline inside Inspector
-      this._ideSettingsSyncHandler = () => {
-        if (this.activeTab === "settings") {
-          this.refreshSettingsIdeCard();
-        }
+      this._ideSettingsSyncHandler = (e) => {
+        if (e.detail?.source === "settings") return;
+        this.syncSettingsIdeControls(e.detail);
       };
       window.addEventListener(
         "mageforge:toolbar:ide-settings-updated",

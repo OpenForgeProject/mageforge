@@ -24,53 +24,59 @@ export const pickerMethods = {
     this.keyboardShortcutsEnabled =
       this.$el?.getAttribute("data-keyboard-shortcuts-enabled") !== "0";
     this.shortcut = this.$el?.getAttribute("data-shortcut") || "Ctrl+Shift+I";
+    this._hoverSteppedByKeyboard = false;
 
-    this.keydownHandler = (e) => {
-      if (this.keyboardShortcutsEnabled && matchesShortcut(e, this.shortcut)) {
-        e.preventDefault();
-        this.toggleInspector();
-        return;
-      }
-
-      if (e.key === "Escape" && this.isPickerActive) {
-        e.preventDefault();
-        this.deactivatePicker();
-        if (this.isPinned && this.selectedElement) {
-          this.showHighlight(this.selectedElement, "pinned");
-          this.renderInspectorView(this.selectedElement);
-        } else {
-          this.hideHighlight();
-          this.renderInspectorView(null);
-        }
-        this.updateFloatingButton();
-        return;
-      }
-
-      // ArrowUp / ArrowDown stepping when picker is active or Inspector panel is open
-      if (
-        (e.key === "ArrowUp" || e.key === "ArrowDown") &&
-        !isTypingInField(e.target)
-      ) {
-        const inspectorPanelActive = Boolean(
-          document
-            .querySelector('[data-panel="inspector"]')
-            ?.classList.contains("mageforge-tab-panel-active") &&
-          document
-            .querySelector(".mageforge-toolbar-menu")
-            ?.classList.contains("mageforge-menu-open"),
-        );
-
-        if (this.isPickerActive || (inspectorPanelActive && this.isPinned)) {
-          e.preventDefault();
-          if (e.key === "ArrowUp") {
-            this.stepParentElement();
-          } else {
-            this.stepChildElement();
-          }
-        }
-      }
-    };
+    this.keydownHandler = (e) => this._handleKeydown(e);
     document.addEventListener("keydown", this.keydownHandler);
+  },
+
+  _handleKeydown(e) {
+    if (this.keyboardShortcutsEnabled && matchesShortcut(e, this.shortcut)) {
+      e.preventDefault();
+      this.toggleInspector();
+      return;
+    }
+
+    if (e.key === "Escape" && this.isPickerActive) {
+      this._handleEscapeFromPicker(e);
+      return;
+    }
+
+    if (this._shouldHandleStepKey(e)) {
+      e.preventDefault();
+      if (e.key === "ArrowUp") {
+        this.stepParentElement();
+      } else {
+        this.stepChildElement();
+      }
+    }
+  },
+
+  _handleEscapeFromPicker(e) {
+    e.preventDefault();
+    this.deactivatePicker();
+    if (this.isPinned && this.selectedElement) {
+      this.showHighlight(this.selectedElement, "pinned");
+      this.renderInspectorView(this.selectedElement);
+    } else {
+      this.hideHighlight();
+      this.renderInspectorView(null);
+    }
+    this.updateFloatingButton();
+  },
+
+  _shouldHandleStepKey(e) {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return false;
+    if (isTypingInField(e.target)) return false;
+    if (this.isPickerActive) return true;
+    if (!this.isPinned) return false;
+
+    const inspectorPanel = document.querySelector('[data-panel="inspector"]');
+    const menu = document.querySelector(".mageforge-toolbar-menu");
+    return Boolean(
+      inspectorPanel?.classList.contains("mageforge-tab-panel-active") &&
+      menu?.classList.contains("mageforge-menu-open"),
+    );
   },
 
   /**
@@ -150,6 +156,7 @@ export const pickerMethods = {
     }
 
     this.hoveredElement = null;
+    this._hoverSteppedByKeyboard = false;
     this.lastBadgeUpdate = 0;
   },
 
@@ -166,6 +173,11 @@ export const pickerMethods = {
     ) {
       this.hideHoverHud();
       return;
+    }
+
+    if (e.target !== this._lastPointerRawTarget) {
+      this._lastPointerRawTarget = e.target;
+      this._hoverSteppedByKeyboard = false;
     }
 
     const element = this.findInspectableElement(e.target);
@@ -212,13 +224,21 @@ export const pickerMethods = {
     e.preventDefault();
     e.stopPropagation();
 
+    if (this.hoverTimeout) {
+      clearTimeout(this.hoverTimeout);
+      this.hoverTimeout = null;
+    }
+
     const element =
-      this.hoveredElement || this.findInspectableElement(e.target);
+      this._hoverSteppedByKeyboard && this.hoveredElement?.isConnected
+        ? this.hoveredElement
+        : this.findInspectableElement(e.target) || this.hoveredElement;
 
     if (element) {
       this.selectElementForInspection(element, {
         scrollIntoView: false,
         openPanel: true,
+        preserveStepStack: Boolean(this._hoverSteppedByKeyboard),
       });
     }
   },
@@ -228,11 +248,18 @@ export const pickerMethods = {
    */
   selectElementForInspection(
     element,
-    { scrollIntoView = false, openPanel = true } = {},
+    {
+      scrollIntoView = false,
+      openPanel = true,
+      preserveStepStack = false,
+    } = {},
   ) {
     if (!element || !element.isConnected) return;
 
     const changed = this.selectedElement !== element;
+    if (!preserveStepStack && changed) {
+      this.childStepStack = [];
+    }
     this.selectedElement = element;
     this.isOpen = true;
     this.isPinned = true;
@@ -311,9 +338,12 @@ export const pickerMethods = {
    * Check whether we can step down to a previous child or first child element.
    */
   canStepChild(element) {
-    if (this.childStepStack?.length > 0) return true;
     const active = element || this.hoveredElement || this.selectedElement;
     if (!active) return false;
+    const hasValidStackedChild = (this.childStepStack || []).some(
+      (c) => c?.isConnected && c !== active && active.contains(c),
+    );
+    if (hasValidStackedChild) return true;
     return Array.from(active.children || []).some(
       (c) =>
         !c.classList.contains("mageforge-toolbar") &&
@@ -338,6 +368,7 @@ export const pickerMethods = {
 
     if (this.isPickerActive && !this.isPinned) {
       this.hoveredElement = parent;
+      this._hoverSteppedByKeyboard = true;
       this.showHighlight(parent, "hover");
       this.updatePanelData(parent);
       this.showInfoBadge(parent);
@@ -345,8 +376,31 @@ export const pickerMethods = {
       this.selectElementForInspection(parent, {
         scrollIntoView: false,
         openPanel: false,
+        preserveStepStack: true,
       });
     }
+  },
+
+  _popValidStackedChild(current) {
+    while (this.childStepStack.length > 0) {
+      const candidate = this.childStepStack.pop();
+      const valid =
+        candidate?.isConnected &&
+        candidate !== current &&
+        current.contains(candidate);
+      if (valid) return candidate;
+    }
+    return null;
+  },
+
+  _findFirstInspectableChild(current) {
+    return (
+      Array.from(current.children || []).find(
+        (c) =>
+          !c.classList.contains("mageforge-toolbar") &&
+          !c.classList.contains("mageforge-inspector"),
+      ) || null
+    );
   },
 
   /**
@@ -358,23 +412,9 @@ export const pickerMethods = {
       : this.selectedElement;
     if (!current) return;
 
-    let nextChild = null;
-    while (this.childStepStack.length > 0) {
-      const candidate = this.childStepStack.pop();
-      if (candidate?.isConnected) {
-        nextChild = candidate;
-        break;
-      }
-    }
-
-    if (!nextChild) {
-      nextChild =
-        Array.from(current.children || []).find(
-          (c) =>
-            !c.classList.contains("mageforge-toolbar") &&
-            !c.classList.contains("mageforge-inspector"),
-        ) || null;
-    }
+    const nextChild =
+      this._popValidStackedChild(current) ||
+      this._findFirstInspectableChild(current);
     if (!nextChild) return;
 
     const block = this.findBlockForElement(nextChild);
@@ -382,6 +422,7 @@ export const pickerMethods = {
 
     if (this.isPickerActive && !this.isPinned) {
       this.hoveredElement = nextChild;
+      this._hoverSteppedByKeyboard = true;
       this.showHighlight(nextChild, "hover");
       this.updatePanelData(nextChild);
       this.showInfoBadge(nextChild);
@@ -389,6 +430,7 @@ export const pickerMethods = {
       this.selectElementForInspection(nextChild, {
         scrollIntoView: false,
         openPanel: false,
+        preserveStepStack: true,
       });
     }
   },

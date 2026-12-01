@@ -183,9 +183,16 @@ function _registerMageforgeInspector() {
       );
 
       // Sync IDE & target theme changes saved from Settings tab
-      this._ideSettingsSyncHandler = () => {
-        this.ideSettings = this.loadIdeSettings();
-        this.selectedOverrideTheme = this.resolveInitialTargetTheme();
+      this._ideSettingsSyncHandler = (e) => {
+        if (e.detail?.source === "inspector") return;
+        if (e.detail?.ideSettings) {
+          this.ideSettings = this.normalizeIdeSettings(e.detail.ideSettings);
+        } else if (!e.detail?.selectedTheme) {
+          this.ideSettings = this.loadIdeSettings();
+        }
+        if (typeof e.detail?.selectedTheme === "string") {
+          this.selectedOverrideTheme = e.detail.selectedTheme;
+        }
         this.renderInspectorView(this.getDisplayedBadgeElement());
       };
       window.addEventListener(

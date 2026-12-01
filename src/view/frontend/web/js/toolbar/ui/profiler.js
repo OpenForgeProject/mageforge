@@ -25,6 +25,38 @@ function getMetricTone(value, goodMax, warnMax) {
   return "poor";
 }
 
+function formatMsOrDash(value, withSpace = true) {
+  if (value === null || value === undefined) return "—";
+  return withSpace ? `${value} ms` : `${value}ms`;
+}
+
+function getInteractionCardClasses(duration) {
+  if (duration > 500) {
+    return {
+      cardMod: "mageforge-profiler-card--error",
+      pillMod: "mageforge-template-pill--danger",
+    };
+  }
+  if (duration > 200) {
+    return {
+      cardMod: "mageforge-profiler-card--warn",
+      pillMod: "mageforge-template-pill--theme",
+    };
+  }
+  return {
+    cardMod: "",
+    pillMod: "mageforge-template-pill--overridden",
+  };
+}
+
+function dispatchInspectElement(element) {
+  window.dispatchEvent(
+    new CustomEvent("mageforge:toolbar:inspect-element", {
+      detail: { element, scrollIntoView: true, openPanel: true },
+    }),
+  );
+}
+
 export const profilerMethods = {
   /**
    * Subscribe to live PerformanceCollector updates for rail badge & open panel.
@@ -164,11 +196,9 @@ export const profilerMethods = {
     }
   },
 
-  _buildProfilerKpiGrid(snap) {
-    const grid = document.createElement("div");
-    grid.className = "mageforge-profiler-kpi-grid";
-
-    const cards = [
+  _getProfilerKpiDefinitions(snap) {
+    const canInspectLcp = Boolean(snap.lcpElement?.isConnected);
+    return [
       {
         label: "TBT (Blocking)",
         value: `${snap.tbt} ms`,
@@ -177,7 +207,7 @@ export const profilerMethods = {
       },
       {
         label: "Max Long Task",
-        value: snap.maxTask > 0 ? `${snap.maxTask} ms` : "0 ms",
+        value: `${snap.maxTask} ms`,
         sub:
           snap.totalForcedLayoutMs > 0
             ? `Reflow: ${snap.totalForcedLayoutMs} ms`
@@ -186,31 +216,20 @@ export const profilerMethods = {
       },
       {
         label: "INP (Interaction)",
-        value: snap.inp !== null ? `${snap.inp} ms` : "—",
+        value: formatMsOrDash(snap.inp),
         sub:
           snap.inp !== null
             ? `${snap.interactions.length} recorded`
             : "interact with page",
-        tone: snap.inp !== null ? getMetricTone(snap.inp, 200, 500) : "neutral",
+        tone: getMetricTone(snap.inp, 200, 500),
       },
       {
         label: "LCP",
-        value: snap.lcp !== null ? `${snap.lcp} ms` : "—",
-        sub: snap.lcpElement?.isConnected ? "Inspect LCP ↗" : "largest paint",
-        tone:
-          snap.lcp !== null ? getMetricTone(snap.lcp, 2500, 4000) : "neutral",
-        onClick: snap.lcpElement?.isConnected
-          ? () => {
-              window.dispatchEvent(
-                new CustomEvent("mageforge:toolbar:inspect-element", {
-                  detail: {
-                    element: snap.lcpElement,
-                    scrollIntoView: true,
-                    openPanel: true,
-                  },
-                }),
-              );
-            }
+        value: formatMsOrDash(snap.lcp),
+        sub: canInspectLcp ? "Inspect LCP ↗" : "largest paint",
+        tone: getMetricTone(snap.lcp, 2500, 4000),
+        onClick: canInspectLcp
+          ? () => dispatchInspectElement(snap.lcpElement)
           : null,
       },
       {
@@ -221,45 +240,149 @@ export const profilerMethods = {
       },
       {
         label: "TTFB · FCP",
-        value: `${snap.ttfb !== null ? `${snap.ttfb}ms` : "—"}`,
-        sub: `FCP: ${snap.fcp !== null ? `${snap.fcp} ms` : "—"}`,
-        tone:
-          snap.ttfb !== null ? getMetricTone(snap.ttfb, 800, 1800) : "neutral",
+        value: formatMsOrDash(snap.ttfb, false),
+        sub: `FCP: ${formatMsOrDash(snap.fcp)}`,
+        tone: getMetricTone(snap.ttfb, 800, 1800),
       },
     ];
+  },
 
-    cards.forEach(({ label, value, sub, tone, onClick }) => {
-      const card = document.createElement(onClick ? "button" : "div");
-      if (onClick) {
-        card.type = "button";
-        card.onclick = (e) => {
-          e.stopPropagation();
-          onClick();
-        };
-      }
-      card.className =
-        `mageforge-profiler-kpi mageforge-profiler-kpi--${tone}` +
-        (onClick ? " is-clickable" : "");
+  _createProfilerKpiCard({ label, value, sub, tone, onClick }) {
+    const card = document.createElement(onClick ? "button" : "div");
+    if (onClick) {
+      card.type = "button";
+      card.onclick = (e) => {
+        e.stopPropagation();
+        onClick();
+      };
+    }
+    card.className =
+      `mageforge-profiler-kpi mageforge-profiler-kpi--${tone}` +
+      (onClick ? " is-clickable" : "");
 
-      const valEl = document.createElement("span");
-      valEl.className = "mageforge-profiler-kpi-value";
-      valEl.textContent = value;
+    const valEl = document.createElement("span");
+    valEl.className = "mageforge-profiler-kpi-value";
+    valEl.textContent = value;
 
-      const lblEl = document.createElement("span");
-      lblEl.className = "mageforge-profiler-kpi-label";
-      lblEl.textContent = label;
+    const lblEl = document.createElement("span");
+    lblEl.className = "mageforge-profiler-kpi-label";
+    lblEl.textContent = label;
 
-      const subEl = document.createElement("span");
-      subEl.className = "mageforge-profiler-kpi-sub";
-      subEl.textContent = sub;
+    const subEl = document.createElement("span");
+    subEl.className = "mageforge-profiler-kpi-sub";
+    subEl.textContent = sub;
 
-      card.appendChild(valEl);
-      card.appendChild(lblEl);
-      card.appendChild(subEl);
-      grid.appendChild(card);
+    card.appendChild(valEl);
+    card.appendChild(lblEl);
+    card.appendChild(subEl);
+    return card;
+  },
+
+  _buildProfilerKpiGrid(snap) {
+    const grid = document.createElement("div");
+    grid.className = "mageforge-profiler-kpi-grid";
+    this._getProfilerKpiDefinitions(snap).forEach((def) => {
+      grid.appendChild(this._createProfilerKpiCard(def));
     });
-
     return grid;
+  },
+
+  _buildBlockerScriptRow(script) {
+    const sRow = document.createElement("div");
+    sRow.className = "mageforge-profiler-script-row";
+
+    const srcEl = document.createElement("span");
+    srcEl.className = "mageforge-profiler-script-src";
+    const fnText = script.functionName ? ` · ${script.functionName}()` : "";
+    const invText =
+      script.invoker && script.invoker !== script.sourceURL
+        ? ` [${script.invoker}]`
+        : "";
+    srcEl.textContent = `${script.shortSource}${fnText}${invText}`;
+    srcEl.title = script.sourceURL
+      ? `${script.sourceURL} (click to copy)`
+      : "Inline script";
+    if (script.sourceURL) {
+      srcEl.onclick = (e) => {
+        e.stopPropagation();
+        navigator.clipboard?.writeText(script.sourceURL);
+      };
+    }
+
+    const sDur = document.createElement("span");
+    sDur.className = "mageforge-profiler-script-dur";
+    sDur.textContent = `${script.duration} ms`;
+
+    sRow.appendChild(srcEl);
+    sRow.appendChild(sDur);
+    return sRow;
+  },
+
+  _buildBlockerCard(blocker, maxDur) {
+    const isCritical = blocker.duration >= 150;
+    const card = document.createElement("div");
+    card.className =
+      "mageforge-profiler-card " +
+      (isCritical
+        ? "mageforge-profiler-card--error"
+        : "mageforge-profiler-card--warn");
+
+    const top = document.createElement("div");
+    top.className = "mageforge-profiler-card-header";
+
+    const titleGroup = document.createElement("div");
+    titleGroup.className = "mageforge-profiler-card-badges";
+
+    const durPill = document.createElement("span");
+    durPill.className =
+      "mageforge-template-pill " +
+      (isCritical
+        ? "mageforge-template-pill--danger"
+        : "mageforge-template-pill--theme");
+    durPill.textContent = `${Math.round(blocker.duration)} ms task`;
+    titleGroup.appendChild(durPill);
+
+    const blockPill = document.createElement("span");
+    blockPill.className =
+      "mageforge-template-pill mageforge-template-pill--vendor";
+    blockPill.textContent = `+${Math.round(blocker.blockingDuration)} ms blocking`;
+    titleGroup.appendChild(blockPill);
+
+    if (blocker.forcedLayoutMs > 0) {
+      const reflowPill = document.createElement("span");
+      reflowPill.className =
+        "mageforge-template-pill mageforge-template-pill--danger";
+      reflowPill.textContent = `Forced Reflow: ${blocker.forcedLayoutMs} ms`;
+      titleGroup.appendChild(reflowPill);
+    }
+
+    const timeEl = document.createElement("span");
+    timeEl.className = "mageforge-profiler-timestamp";
+    timeEl.textContent = `@ ${Math.round(blocker.startTime)} ms`;
+
+    top.appendChild(titleGroup);
+    top.appendChild(timeEl);
+    card.appendChild(top);
+
+    const barTrack = document.createElement("div");
+    barTrack.className = "mageforge-complexity-bar";
+    const barFill = document.createElement("div");
+    barFill.className =
+      "mageforge-complexity-bar-fill " + (isCritical ? "high" : "medium");
+    barFill.style.width = `${Math.min(100, Math.max(8, Math.round((blocker.duration / maxDur) * 100)))}%`;
+    barTrack.appendChild(barFill);
+    card.appendChild(barTrack);
+
+    if (blocker.scripts?.length > 0) {
+      const scriptsWrap = document.createElement("div");
+      scriptsWrap.className = "mageforge-profiler-scripts";
+      blocker.scripts.slice(0, 3).forEach((s) => {
+        scriptsWrap.appendChild(this._buildBlockerScriptRow(s));
+      });
+      card.appendChild(scriptsWrap);
+    }
+
+    return card;
   },
 
   _buildBlockersSection(snap) {
@@ -294,103 +417,9 @@ export const profilerMethods = {
     const maxDur = Math.max(200, snap.maxTask);
     const list = document.createElement("div");
     list.className = "mageforge-profiler-list";
-
     snap.blockers.slice(0, 25).forEach((b) => {
-      const isCritical = b.duration >= 150;
-      const card = document.createElement("div");
-      card.className =
-        "mageforge-profiler-card " +
-        (isCritical
-          ? "mageforge-profiler-card--error"
-          : "mageforge-profiler-card--warn");
-
-      const top = document.createElement("div");
-      top.className = "mageforge-profiler-card-header";
-
-      const titleGroup = document.createElement("div");
-      titleGroup.className = "mageforge-profiler-card-badges";
-
-      const durPill = document.createElement("span");
-      durPill.className =
-        "mageforge-template-pill " +
-        (isCritical
-          ? "mageforge-template-pill--danger"
-          : "mageforge-template-pill--theme");
-      durPill.textContent = `${Math.round(b.duration)} ms task`;
-      titleGroup.appendChild(durPill);
-
-      const blockPill = document.createElement("span");
-      blockPill.className =
-        "mageforge-template-pill mageforge-template-pill--vendor";
-      blockPill.textContent = `+${Math.round(b.blockingDuration)} ms blocking`;
-      titleGroup.appendChild(blockPill);
-
-      if (b.forcedLayoutMs > 0) {
-        const reflowPill = document.createElement("span");
-        reflowPill.className =
-          "mageforge-template-pill mageforge-template-pill--danger";
-        reflowPill.textContent = `Forced Reflow: ${b.forcedLayoutMs} ms`;
-        titleGroup.appendChild(reflowPill);
-      }
-
-      const timeEl = document.createElement("span");
-      timeEl.className = "mageforge-profiler-timestamp";
-      timeEl.textContent = `@ ${Math.round(b.startTime)} ms`;
-
-      top.appendChild(titleGroup);
-      top.appendChild(timeEl);
-      card.appendChild(top);
-
-      // Visual proportion bar
-      const barTrack = document.createElement("div");
-      barTrack.className = "mageforge-complexity-bar";
-      const barFill = document.createElement("div");
-      barFill.className =
-        "mageforge-complexity-bar-fill " + (isCritical ? "high" : "medium");
-      barFill.style.width = `${Math.min(100, Math.max(8, Math.round((b.duration / maxDur) * 100)))}%`;
-      barTrack.appendChild(barFill);
-      card.appendChild(barTrack);
-
-      // Script Culprit Attribution (LoAF)
-      if (b.scripts?.length > 0) {
-        const scriptsWrap = document.createElement("div");
-        scriptsWrap.className = "mageforge-profiler-scripts";
-
-        b.scripts.slice(0, 3).forEach((s) => {
-          const sRow = document.createElement("div");
-          sRow.className = "mageforge-profiler-script-row";
-
-          const srcEl = document.createElement("span");
-          srcEl.className = "mageforge-profiler-script-src";
-          const fnText = s.functionName ? ` · ${s.functionName}()` : "";
-          const invText =
-            s.invoker && s.invoker !== s.sourceURL ? ` [${s.invoker}]` : "";
-          srcEl.textContent = `${s.shortSource}${fnText}${invText}`;
-          srcEl.title = s.sourceURL
-            ? `${s.sourceURL} (click to copy)`
-            : "Inline script";
-          if (s.sourceURL) {
-            srcEl.onclick = (e) => {
-              e.stopPropagation();
-              navigator.clipboard?.writeText(s.sourceURL);
-            };
-          }
-
-          const sDur = document.createElement("span");
-          sDur.className = "mageforge-profiler-script-dur";
-          sDur.textContent = `${s.duration} ms`;
-
-          sRow.appendChild(srcEl);
-          sRow.appendChild(sDur);
-          scriptsWrap.appendChild(sRow);
-        });
-
-        card.appendChild(scriptsWrap);
-      }
-
-      list.appendChild(card);
+      list.appendChild(this._buildBlockerCard(b, maxDur));
     });
-
     section.appendChild(list);
     return section;
   },
@@ -481,6 +510,58 @@ export const profilerMethods = {
     return section;
   },
 
+  _buildInteractionCard(item) {
+    const { cardMod, pillMod } = getInteractionCardClasses(item.duration);
+    const card = document.createElement("div");
+    card.className = `mageforge-profiler-card ${cardMod}`.trim();
+
+    const top = document.createElement("div");
+    top.className = "mageforge-profiler-card-header";
+
+    const left = document.createElement("div");
+    left.className = "mageforge-profiler-card-badges";
+
+    const typePill = document.createElement("span");
+    typePill.className =
+      "mageforge-template-pill mageforge-template-pill--vendor";
+    typePill.textContent = item.name;
+    left.appendChild(typePill);
+
+    const durPill = document.createElement("span");
+    durPill.className = `mageforge-template-pill ${pillMod}`;
+    durPill.textContent = `${Math.round(item.duration)} ms`;
+    left.appendChild(durPill);
+
+    if (item.target) {
+      const selSpan = document.createElement("span");
+      selSpan.className = "mageforge-profiler-script-src";
+      selSpan.textContent = getReadableSelector(item.target);
+      left.appendChild(selSpan);
+    }
+    top.appendChild(left);
+
+    if (item.target?.isConnected) {
+      const inspectBtn = document.createElement("button");
+      inspectBtn.type = "button";
+      inspectBtn.className = "mageforge-finding-inspect-btn";
+      inspectBtn.textContent = "Inspect";
+      inspectBtn.onclick = (e) => {
+        e.stopPropagation();
+        dispatchInspectElement(item.target);
+      };
+      top.appendChild(inspectBtn);
+    }
+
+    card.appendChild(top);
+
+    const phases = document.createElement("div");
+    phases.className = "mageforge-profiler-phases";
+    phases.textContent = `Input Delay: ${Math.round(item.inputDelay)} ms · Processing: ${Math.round(item.processingTime)} ms · Presentation: ${Math.round(item.presentationDelay)} ms`;
+    card.appendChild(phases);
+
+    return card;
+  },
+
   _buildInteractionsSection(snap) {
     const section = document.createElement("div");
     section.className = "mageforge-profiler-section";
@@ -501,79 +582,9 @@ export const profilerMethods = {
 
     const list = document.createElement("div");
     list.className = "mageforge-profiler-list";
-
     snap.interactions.forEach((item) => {
-      const card = document.createElement("div");
-      card.className =
-        "mageforge-profiler-card " +
-        (item.duration > 500
-          ? "mageforge-profiler-card--error"
-          : item.duration > 200
-            ? "mageforge-profiler-card--warn"
-            : "");
-
-      const top = document.createElement("div");
-      top.className = "mageforge-profiler-card-header";
-
-      const left = document.createElement("div");
-      left.className = "mageforge-profiler-card-badges";
-
-      const typePill = document.createElement("span");
-      typePill.className =
-        "mageforge-template-pill mageforge-template-pill--vendor";
-      typePill.textContent = item.name;
-      left.appendChild(typePill);
-
-      const durPill = document.createElement("span");
-      durPill.className =
-        "mageforge-template-pill " +
-        (item.duration > 500
-          ? "mageforge-template-pill--danger"
-          : item.duration > 200
-            ? "mageforge-template-pill--theme"
-            : "mageforge-template-pill--overridden");
-      durPill.textContent = `${Math.round(item.duration)} ms`;
-      left.appendChild(durPill);
-
-      if (item.target) {
-        const selSpan = document.createElement("span");
-        selSpan.className = "mageforge-profiler-script-src";
-        selSpan.textContent = getReadableSelector(item.target);
-        left.appendChild(selSpan);
-      }
-
-      top.appendChild(left);
-
-      if (item.target?.isConnected) {
-        const inspectBtn = document.createElement("button");
-        inspectBtn.type = "button";
-        inspectBtn.className = "mageforge-finding-inspect-btn";
-        inspectBtn.textContent = "Inspect";
-        inspectBtn.onclick = (e) => {
-          e.stopPropagation();
-          window.dispatchEvent(
-            new CustomEvent("mageforge:toolbar:inspect-element", {
-              detail: {
-                element: item.target,
-                scrollIntoView: true,
-                openPanel: true,
-              },
-            }),
-          );
-        };
-        top.appendChild(inspectBtn);
-      }
-
-      card.appendChild(top);
-
-      const phases = document.createElement("div");
-      phases.className = "mageforge-profiler-phases";
-      phases.textContent = `Input Delay: ${Math.round(item.inputDelay)} ms · Processing: ${Math.round(item.processingTime)} ms · Presentation: ${Math.round(item.presentationDelay)} ms`;
-      card.appendChild(phases);
-
-      list.appendChild(card);
+      list.appendChild(this._buildInteractionCard(item));
     });
-
     section.appendChild(list);
     return section;
   },

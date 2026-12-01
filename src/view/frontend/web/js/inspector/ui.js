@@ -415,73 +415,100 @@ export const uiMethods = {
     return bar;
   },
 
-  buildBreadcrumbsBar(element) {
-    const bar = document.createElement("div");
-    bar.className = "mageforge-breadcrumbs";
-    bar.setAttribute("aria-label", "Block hierarchy breadcrumbs");
+  _formatBreadcrumbNodeLabel(node, parsedData) {
+    if (!parsedData) return formatElementTagSelector(node);
+    if (parsedData.alias) return parsedData.alias;
+    if (parsedData.template) {
+      return formatShortTemplatePath(parsedData.template).split("/").pop();
+    }
+    return parsedData.module || formatElementTagSelector(node);
+  },
 
+  _collectDomBreadcrumbChain(element, seenBlockEls) {
     const chain = [];
     let cursor = element;
-    const seenBlockEls = new Set();
-
     while (
       cursor &&
       cursor !== document.body &&
       cursor !== document.documentElement
     ) {
-      if (cursor === element || cursor.hasAttribute("data-mageforge-id")) {
-        if (!seenBlockEls.has(cursor)) {
-          seenBlockEls.add(cursor);
-          const parsed = cursor.hasAttribute("data-mageforge-id")
-            ? this._parseBlockElement(cursor)
-            : null;
-          let label = formatElementTagSelector(cursor);
-          if (parsed?.data) {
-            if (parsed.data.alias) {
-              label = parsed.data.alias;
-            } else if (parsed.data.template) {
-              label = formatShortTemplatePath(parsed.data.template)
-                .split("/")
-                .pop();
-            } else if (parsed.data.module) {
-              label = parsed.data.module;
-            }
-          }
-          chain.unshift({
-            el: cursor,
-            label,
-            parentAlias: parsed?.data?.parent || "",
-          });
-        }
+      const shouldInclude =
+        cursor === element || cursor.hasAttribute("data-mageforge-id");
+      if (shouldInclude && !seenBlockEls.has(cursor)) {
+        seenBlockEls.add(cursor);
+        const parsed = cursor.hasAttribute("data-mageforge-id")
+          ? this._parseBlockElement(cursor)
+          : null;
+        chain.unshift({
+          el: cursor,
+          label: this._formatBreadcrumbNodeLabel(cursor, parsed?.data),
+          parentAlias: parsed?.data?.parent || "",
+        });
       }
       cursor = cursor.parentElement;
     }
+    return chain;
+  },
 
-    // Walk Magento layout parent aliases when DOM hierarchy did not wrap them
-    if (chain.length > 0 && chain[0].parentAlias) {
-      const aliasMap = new Map();
-      document.querySelectorAll("[data-mageforge-id]").forEach((node) => {
-        const p = this._parseBlockElement(node);
-        if (p?.data?.alias && !aliasMap.has(p.data.alias)) {
-          aliasMap.set(p.data.alias, { el: node, data: p.data });
-        }
-      });
+  _prependLayoutParentBreadcrumbs(chain, seenBlockEls) {
+    if (!chain[0]?.parentAlias) return;
 
-      let nextParentAlias = chain[0].parentAlias;
-      let guard = 0;
-      while (nextParentAlias && guard < 8) {
-        guard++;
-        const match = aliasMap.get(nextParentAlias);
-        if (!match || seenBlockEls.has(match.el)) break;
-        seenBlockEls.add(match.el);
-        chain.unshift({
-          el: match.el,
-          label: match.data.alias || nextParentAlias,
-          parentAlias: match.data.parent || "",
-        });
-        nextParentAlias = match.data.parent || "";
+    const aliasMap = new Map();
+    document.querySelectorAll("[data-mageforge-id]").forEach((node) => {
+      const parsed = this._parseBlockElement(node);
+      const alias = parsed?.data?.alias;
+      if (alias && !aliasMap.has(alias)) {
+        aliasMap.set(alias, { el: node, data: parsed.data });
       }
+    });
+
+    let nextAlias = chain[0].parentAlias;
+    for (let guard = 0; nextAlias && guard < 8; guard++) {
+      const match = aliasMap.get(nextAlias);
+      if (!match || seenBlockEls.has(match.el)) break;
+      seenBlockEls.add(match.el);
+      chain.unshift({
+        el: match.el,
+        label: match.data.alias || nextAlias,
+        parentAlias: match.data.parent || "",
+      });
+      nextAlias = match.data.parent || "";
     }
+  },
+
+  _createBreadcrumbChip(item, activeElement) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className =
+      "mageforge-breadcrumb-chip" +
+      (item.el === activeElement ? " is-current" : "");
+    chip.textContent = item.label;
+    chip.title = formatElementTagSelector(item.el);
+
+    chip.addEventListener("mouseenter", () => this.setPreviewElement(item.el));
+    chip.addEventListener("mouseleave", () => this.setPreviewElement(null));
+    chip.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.setPreviewElement(null);
+      if (item.el !== activeElement) {
+        this.selectElementForInspection(item.el, {
+          scrollIntoView: false,
+          openPanel: false,
+        });
+      }
+    };
+    return chip;
+  },
+
+  buildBreadcrumbsBar(element) {
+    const bar = document.createElement("div");
+    bar.className = "mageforge-breadcrumbs";
+    bar.setAttribute("aria-label", "Block hierarchy breadcrumbs");
+
+    const seenBlockEls = new Set();
+    const chain = this._collectDomBreadcrumbChain(element, seenBlockEls);
+    this._prependLayoutParentBreadcrumbs(chain, seenBlockEls);
 
     chain.forEach((item, idx) => {
       if (idx > 0) {
@@ -490,34 +517,7 @@ export const uiMethods = {
         sep.textContent = "›";
         bar.appendChild(sep);
       }
-
-      const chip = document.createElement("button");
-      chip.type = "button";
-      chip.className =
-        "mageforge-breadcrumb-chip" +
-        (item.el === element ? " is-current" : "");
-      chip.textContent = item.label;
-      chip.title = formatElementTagSelector(item.el);
-
-      chip.addEventListener("mouseenter", () => {
-        this.setPreviewElement(item.el);
-      });
-      chip.addEventListener("mouseleave", () => {
-        this.setPreviewElement(null);
-      });
-      chip.onclick = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        this.setPreviewElement(null);
-        if (item.el !== element) {
-          this.selectElementForInspection(item.el, {
-            scrollIntoView: false,
-            openPanel: false,
-          });
-        }
-      };
-
-      bar.appendChild(chip);
+      bar.appendChild(this._createBreadcrumbChip(item, element));
     });
 
     requestAnimationFrame(() => {

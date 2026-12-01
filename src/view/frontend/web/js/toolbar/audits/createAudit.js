@@ -28,109 +28,101 @@ function isMageForgeInternalElement(el) {
   );
 }
 
+function isSplitAuditResult(val) {
+  return Boolean(
+    val && typeof val === "object" && "errors" in val && "warnings" in val,
+  );
+}
+
+function sanitizeAuditResult(rawResult) {
+  if (Array.isArray(rawResult)) {
+    return rawResult.filter((el) => !isMageForgeInternalElement(el));
+  }
+  if (isSplitAuditResult(rawResult)) {
+    return {
+      errors: rawResult.errors.filter((el) => !isMageForgeInternalElement(el)),
+      warnings: rawResult.warnings.filter(
+        (el) => !isMageForgeInternalElement(el),
+      ),
+    };
+  }
+  return rawResult;
+}
+
+function deactivateCreatedAudit(key, description, context) {
+  clearHighlight(key);
+  context?.setAuditDescription?.(key, description);
+  context?.setAuditFindings?.(key, []);
+}
+
+function applySplitAuditHighlights(key, result, context) {
+  const { errors, warnings } = result;
+  const total = errors.length + warnings.length;
+  if (total === 0) {
+    context.setAuditCounterBadge(key, "0", "success");
+    return false;
+  }
+
+  if (errors.length > 0) {
+    applyHighlight(errors, key, context, {
+      severity: "error",
+      skipBadge: true,
+      autoFindings: false,
+    });
+  }
+  if (warnings.length > 0) {
+    applyHighlight(warnings, key, context, {
+      severity: "warning",
+      skipBadge: true,
+      autoFindings: false,
+    });
+  }
+
+  context?.setAuditFindings?.(key, [
+    ...errors.map((el) => ({
+      el,
+      severity: "error",
+      action: "Show affected element",
+    })),
+    ...warnings.map((el) => ({
+      el,
+      severity: "warning",
+      action: "Show affected element",
+    })),
+  ]);
+
+  const first = errors[0] ?? warnings[0];
+  if (first && !context._batchRunning) {
+    first.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  context.setAuditCounterBadge(
+    key,
+    `${total}`,
+    errors.length > 0 ? "error" : "warning",
+  );
+  return true;
+}
+
 export function createAudit(meta, detect, onComplete) {
   const { key, icon, label, description } = meta;
 
   /** @type {(context: object, active: boolean) => void} */
   const run = (context, active) => {
     if (!active) {
-      clearHighlight(key);
-      if (typeof context?.setAuditDescription === "function") {
-        context.setAuditDescription(key, description);
-      }
-      if (typeof context?.setAuditFindings === "function") {
-        context.setAuditFindings(key, []);
-      }
+      deactivateCreatedAudit(key, description, context);
       return;
     }
 
-    const rawResult = detect(context);
-    const result = Array.isArray(rawResult)
-      ? rawResult.filter((el) => !isMageForgeInternalElement(el))
-      : rawResult &&
-          typeof rawResult === "object" &&
-          "errors" in rawResult &&
-          "warnings" in rawResult
-        ? {
-            errors: rawResult.errors.filter(
-              (el) => !isMageForgeInternalElement(el),
-            ),
-            warnings: rawResult.warnings.filter(
-              (el) => !isMageForgeInternalElement(el),
-            ),
-          }
-        : rawResult;
+    const result = sanitizeAuditResult(detect(context));
 
-    // Support error/warning split: { errors: Element[], warnings: Element[] }
-    if (
-      result &&
-      typeof result === "object" &&
-      "errors" in result &&
-      "warnings" in result
-    ) {
-      const { errors, warnings } = result;
-
-      const hasErrors = errors.length > 0;
-      const hasWarnings = warnings.length > 0;
-      const total = errors.length + warnings.length;
-
-      if (total === 0) {
-        context.setAuditCounterBadge(key, "0", "success");
-        return;
-      }
-
-      if (hasErrors) {
-        applyHighlight(errors, key, context, {
-          severity: "error",
-          skipBadge: true,
-          autoFindings: false,
-        });
-      }
-      if (hasWarnings) {
-        applyHighlight(warnings, key, context, {
-          severity: "warning",
-          skipBadge: true,
-          autoFindings: false,
-        });
-      }
-
-      // Build combined findings list (errors first, then warnings)
-      if (typeof context?.setAuditFindings === "function") {
-        context.setAuditFindings(key, [
-          ...errors.map((el) => ({
-            el,
-            severity: "error",
-            action: "Show affected element",
-          })),
-          ...warnings.map((el) => ({
-            el,
-            severity: "warning",
-            action: "Show affected element",
-          })),
-        ]);
-      }
-
-      // Scroll to first issue
-      const first = errors[0] ?? warnings[0];
-      if (first && !context._batchRunning) {
-        first.scrollIntoView({ behavior: "smooth", block: "center" });
-      }
-
-      context.setAuditCounterBadge(
-        key,
-        `${total}`,
-        hasErrors ? "error" : "warning",
-      );
+    if (isSplitAuditResult(result)) {
+      if (!applySplitAuditHighlights(key, result, context)) return;
+    } else if (result.length === 0) {
+      context.setAuditCounterBadge(key, "0", "success");
+      return;
     } else {
-      /** @type {Element[]} */
-      const elements = result;
-
-      if (elements.length === 0) {
-        context.setAuditCounterBadge(key, "0", "success");
-        return;
-      }
-
-      applyHighlight(elements, key, context, {
+      applyHighlight(result, key, context, {
         autoFindings: true,
         formatFinding: () => ({ action: "Show affected element" }),
       });

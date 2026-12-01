@@ -45,6 +45,39 @@ function shortenResourceUrl(url) {
   }
 }
 
+function normalizeLoafScript(s) {
+  return {
+    sourceURL: s.sourceURL || "",
+    shortSource: shortenResourceUrl(s.sourceURL),
+    functionName: s.sourceFunctionName || "",
+    invoker: s.invoker || "",
+    invokerType: s.invokerType || "",
+    duration: Math.round(s.duration || 0),
+    forcedLayoutMs: Math.round(s.forcedStyleAndLayoutDuration || 0),
+  };
+}
+
+function classifyResourceKind(resource) {
+  const lower = (resource.name || "").toLowerCase();
+  const initType = resource.initiatorType || "other";
+  if (initType === "link" || lower.includes(".css")) return "CSS";
+  if (initType === "script" || lower.includes(".js")) return "JS";
+  if (/\.(woff2?|ttf|otf)(\?|$)/.test(lower)) return "FONT";
+  return initType.toUpperCase();
+}
+
+function computeEventPhases(entry) {
+  const procStart = entry.processingStart || entry.startTime;
+  const procEnd = entry.processingEnd || entry.startTime;
+  const inputDelay = Math.max(0, procStart - entry.startTime);
+  const processingTime = Math.max(0, procEnd - procStart);
+  const presentationDelay = Math.max(
+    0,
+    entry.duration - inputDelay - processingTime,
+  );
+  return { inputDelay, processingTime, presentationDelay };
+}
+
 class PerformanceCollector {
   constructor() {
     /** @type {Array<object>} Long task entries (>50ms) */
@@ -78,182 +111,158 @@ class PerformanceCollector {
     this._started = true;
 
     const supported = PerformanceObserver.supportedEntryTypes || [];
-
-    // 1. Long Animation Frames (LoAF — script & forced layout attribution)
     if (supported.includes("long-animation-frame")) {
-      this._observe("long-animation-frame", { buffered: true }, (entries) => {
-        for (const entry of entries) {
-          if (this.paused || entry.startTime < this.clearedAt) continue;
-          const scripts = Array.isArray(entry.scripts) ? entry.scripts : [];
-          // Skip frames caused purely by MageForge DevTools scripts
-          if (
-            scripts.length > 0 &&
-            scripts.every((s) => isMageForgeUrl(s.sourceURL))
-          ) {
-            continue;
-          }
-          const shopScripts = scripts
-            .filter((s) => !isMageForgeUrl(s.sourceURL))
-            .map((s) => ({
-              sourceURL: s.sourceURL || "",
-              shortSource: shortenResourceUrl(s.sourceURL),
-              functionName: s.sourceFunctionName || "",
-              invoker: s.invoker || "",
-              invokerType: s.invokerType || "",
-              duration: Math.round(s.duration || 0),
-              forcedLayoutMs: Math.round(s.forcedStyleAndLayoutDuration || 0),
-            }))
-            .sort((a, b) => b.duration - a.duration);
-
-          const blockingDuration =
-            typeof entry.blockingDuration === "number"
-              ? entry.blockingDuration
-              : 0;
-          // In Chromium's LoAF spec, throttled/background frames can span 1000ms
-          // with blockingDuration === 0; only frames with actual main-thread
-          // blocking work (> 0ms) are real Main-Thread Blockers.
-          if (blockingDuration <= 0) continue;
-
-          const scriptsTotal = shopScripts.reduce(
-            (sum, s) => sum + s.duration,
-            0,
-          );
-          const effectiveTaskDuration = Math.max(
-            Math.round(blockingDuration + 50),
-            scriptsTotal,
-          );
-
-          this.loafEntries.push({
-            startTime: entry.startTime,
-            frameDuration: entry.duration,
-            duration: Math.min(entry.duration, effectiveTaskDuration),
-            blockingDuration,
-            scripts: shopScripts,
-          });
-          if (this.loafEntries.length > 80) this.loafEntries.shift();
-        }
-        this._scheduleNotify();
-      });
+      this._observe("long-animation-frame", { buffered: true }, (entries) =>
+        this._onLoafEntries(entries),
+      );
     }
-
-    // 2. Long Tasks (> 50ms)
     if (supported.includes("longtask")) {
-      this._observe("longtask", { buffered: true }, (entries) => {
-        for (const entry of entries) {
-          if (this.paused || entry.startTime < this.clearedAt) continue;
-          const attr = entry.attribution?.[0];
-          this.longTasks.push({
-            startTime: entry.startTime,
-            duration: entry.duration,
-            blockingDuration: Math.max(0, entry.duration - 50),
-            containerName: attr?.containerName || attr?.name || "",
-            containerSrc: attr?.containerSrc || "",
-          });
-          if (this.longTasks.length > 100) this.longTasks.shift();
-        }
-        this._scheduleNotify();
-      });
+      this._observe("longtask", { buffered: true }, (entries) =>
+        this._onLongTaskEntries(entries),
+      );
     }
-
-    // 3. Event Timing (Official Web Vitals INP: discrete interactions with interactionId > 0)
     if (supported.includes("event")) {
       this._observe(
         "event",
         { buffered: true, durationThreshold: 40 },
-        (entries) => {
-          let updated = false;
-          for (const entry of entries) {
-            if (this.paused || entry.startTime < this.clearedAt) continue;
-            // Official INP spec: only discrete keyboard/click/tap interactions have interactionId > 0
-            if (!entry.interactionId || entry.interactionId <= 0) continue;
-            if (isMageForgeNode(entry.target)) continue;
-
-            const inputDelay = Math.max(
-              0,
-              (entry.processingStart || entry.startTime) - entry.startTime,
-            );
-            const processingTime = Math.max(
-              0,
-              (entry.processingEnd || entry.startTime) -
-                (entry.processingStart || entry.startTime),
-            );
-            const presentationDelay = Math.max(
-              0,
-              entry.duration - inputDelay - processingTime,
-            );
-            const record = {
-              interactionId: entry.interactionId,
-              name: entry.name,
-              startTime: entry.startTime,
-              duration: entry.duration,
-              inputDelay,
-              processingTime,
-              presentationDelay,
-              target: entry.target || null,
-            };
-
-            // Deduplicate multi-event interactions (e.g. pointerdown + pointerup + click share interactionId)
-            const prev = this._seenInteractions.get(entry.interactionId);
-            if (!prev || record.duration > prev.duration) {
-              this._seenInteractions.set(entry.interactionId, record);
-              this.interactions = Array.from(
-                this._seenInteractions.values(),
-              ).slice(-50);
-              updated = true;
-            }
-          }
-          if (updated) this._scheduleNotify();
-        },
+        (entries) => this._onEventEntries(entries),
       );
     }
+    this._startCoreWebVitalsObservers(supported);
+  }
 
-    // 4. Largest Contentful Paint
+  _startCoreWebVitalsObservers(supported) {
     if (supported.includes("largest-contentful-paint")) {
-      this._observe(
-        "largest-contentful-paint",
-        { buffered: true },
-        (entries) => {
-          const last = entries[entries.length - 1];
-          if (last && !isMageForgeNode(last.element)) {
-            this.lcp = {
-              value: last.renderTime || last.loadTime || last.startTime,
-              element: last.element || null,
-            };
-            this._scheduleNotify();
-          }
-        },
+      this._observe("largest-contentful-paint", { buffered: true }, (entries) =>
+        this._onLcpEntries(entries),
       );
     }
-
-    // 5. First Contentful Paint
     if (supported.includes("paint")) {
-      this._observe("paint", { buffered: true }, (entries) => {
-        for (const entry of entries) {
-          if (entry.name === "first-contentful-paint") {
-            this.fcp = entry.startTime;
-            this._scheduleNotify();
-          }
-        }
-      });
+      this._observe("paint", { buffered: true }, (entries) =>
+        this._onPaintEntries(entries),
+      );
     }
-
-    // 6. Cumulative Layout Shift
     if (supported.includes("layout-shift")) {
-      this._observe("layout-shift", { buffered: true }, (entries) => {
-        for (const entry of entries) {
-          if (entry.hadRecentInput) continue;
-          const sources = entry.sources || [];
-          if (
-            sources.length > 0 &&
-            sources.every((s) => isMageForgeNode(s.node))
-          ) {
-            continue;
-          }
-          this.cls += entry.value;
-        }
-        this._scheduleNotify();
-      });
+      this._observe("layout-shift", { buffered: true }, (entries) =>
+        this._onLayoutShiftEntries(entries),
+      );
     }
+  }
+
+  _onLoafEntries(entries) {
+    for (const entry of entries) {
+      const parsed = this._parseLoafEntry(entry);
+      if (!parsed) continue;
+      this.loafEntries.push(parsed);
+      if (this.loafEntries.length > 80) this.loafEntries.shift();
+    }
+    this._scheduleNotify();
+  }
+
+  _parseLoafEntry(entry) {
+    if (this.paused || entry.startTime < this.clearedAt) return null;
+    const blockingDuration =
+      typeof entry.blockingDuration === "number" ? entry.blockingDuration : 0;
+    // Throttled background frames can span 1000ms with blockingDuration === 0
+    if (blockingDuration <= 0) return null;
+
+    const scripts = Array.isArray(entry.scripts) ? entry.scripts : [];
+    const shopScripts = scripts
+      .filter((s) => !isMageForgeUrl(s.sourceURL))
+      .map(normalizeLoafScript)
+      .sort((a, b) => b.duration - a.duration);
+
+    if (scripts.length > 0 && shopScripts.length === 0) return null;
+
+    const scriptsTotal = shopScripts.reduce((sum, s) => sum + s.duration, 0);
+    const effectiveDuration = Math.max(
+      Math.round(blockingDuration + 50),
+      scriptsTotal,
+    );
+
+    return {
+      startTime: entry.startTime,
+      frameDuration: entry.duration,
+      duration: Math.min(entry.duration, effectiveDuration),
+      blockingDuration,
+      scripts: shopScripts,
+    };
+  }
+
+  _onLongTaskEntries(entries) {
+    for (const entry of entries) {
+      if (this.paused || entry.startTime < this.clearedAt) continue;
+      const attr = entry.attribution?.[0];
+      this.longTasks.push({
+        startTime: entry.startTime,
+        duration: entry.duration,
+        blockingDuration: Math.max(0, entry.duration - 50),
+        containerName: attr?.containerName || attr?.name || "",
+        containerSrc: attr?.containerSrc || "",
+      });
+      if (this.longTasks.length > 100) this.longTasks.shift();
+    }
+    this._scheduleNotify();
+  }
+
+  _onEventEntries(entries) {
+    let updated = false;
+    for (const entry of entries) {
+      if (this._recordInteractionEntry(entry)) updated = true;
+    }
+    if (updated) this._scheduleNotify();
+  }
+
+  _recordInteractionEntry(entry) {
+    if (this.paused || entry.startTime < this.clearedAt) return false;
+    if (!entry.interactionId || entry.interactionId <= 0) return false;
+    if (isMageForgeNode(entry.target)) return false;
+
+    const record = {
+      interactionId: entry.interactionId,
+      name: entry.name,
+      startTime: entry.startTime,
+      duration: entry.duration,
+      ...computeEventPhases(entry),
+      target: entry.target || null,
+    };
+
+    const prev = this._seenInteractions.get(entry.interactionId);
+    if (prev && record.duration <= prev.duration) return false;
+
+    this._seenInteractions.set(entry.interactionId, record);
+    this.interactions = Array.from(this._seenInteractions.values()).slice(-50);
+    return true;
+  }
+
+  _onLcpEntries(entries) {
+    const last = entries[entries.length - 1];
+    if (!last || isMageForgeNode(last.element)) return;
+    this.lcp = {
+      value: last.renderTime || last.loadTime || last.startTime,
+      element: last.element || null,
+    };
+    this._scheduleNotify();
+  }
+
+  _onPaintEntries(entries) {
+    for (const entry of entries) {
+      if (entry.name === "first-contentful-paint") {
+        this.fcp = entry.startTime;
+        this._scheduleNotify();
+      }
+    }
+  }
+
+  _onLayoutShiftEntries(entries) {
+    for (const entry of entries) {
+      if (entry.hadRecentInput) continue;
+      const sources = entry.sources || [];
+      const onlyInternal =
+        sources.length > 0 && sources.every((s) => isMageForgeNode(s.node));
+      if (!onlyInternal) this.cls += entry.value;
+    }
+    this._scheduleNotify();
   }
 
   _observe(type, opts, callback) {
@@ -381,23 +390,14 @@ class PerformanceCollector {
       .filter(
         (r) => r.renderBlockingStatus === "blocking" && !isMageForgeUrl(r.name),
       )
-      .map((r) => {
-        const lower = (r.name || "").toLowerCase();
-        let kind = r.initiatorType || "other";
-        if (kind === "link" || lower.includes(".css")) kind = "CSS";
-        else if (kind === "script" || lower.includes(".js")) kind = "JS";
-        else if (/\.(woff2?|ttf|otf)(\?|$)/.test(lower)) kind = "FONT";
-        else kind = kind.toUpperCase();
-
-        return {
-          url: r.name,
-          shortUrl: shortenResourceUrl(r.name),
-          kind,
-          duration: Math.round(r.duration || 0),
-          transferSize: r.transferSize || r.encodedBodySize || 0,
-          startTime: Math.round(r.startTime || 0),
-        };
-      })
+      .map((r) => ({
+        url: r.name,
+        shortUrl: shortenResourceUrl(r.name),
+        kind: classifyResourceKind(r),
+        duration: Math.round(r.duration || 0),
+        transferSize: r.transferSize || r.encodedBodySize || 0,
+        startTime: Math.round(r.startTime || 0),
+      }))
       .sort((a, b) => b.duration - a.duration);
   }
 
