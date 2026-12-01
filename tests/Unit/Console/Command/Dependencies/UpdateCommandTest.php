@@ -192,6 +192,65 @@ class UpdateCommandTest extends TestCase
         $this->assertStringContainsString('Failed to process 1 theme(s): Vendor/broken', $display);
     }
 
+    public function testJsonOutputListsUpdatedSkippedAndFailedThemes(): void
+    {
+        $this->themePath->method('getPath')->willReturn('/path');
+        $this->dependencyUpdater->method('updateThemeDependencies')->willReturnOnConsecutiveCalls(
+            DependencyUpdateResult::Updated,
+            DependencyUpdateResult::Skipped,
+            DependencyUpdateResult::Failed,
+        );
+
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute([
+            'themeCodes' => ['Vendor/one', 'Vendor/two', 'Vendor/three'],
+            '--dry-run' => true,
+            '--format' => 'json',
+        ]);
+
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
+        /** @var array<string, mixed> $json */
+        $json = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertTrue($json['dry_run']);
+        $this->assertGreaterThanOrEqual(0, $json['duration_seconds']);
+        $this->assertLessThan(60, $json['duration_seconds']);
+        $this->assertSame(['Vendor/one'], $json['updated']);
+        $this->assertSame(['Vendor/two'], $json['skipped']);
+        $this->assertSame(['Vendor/three'], $json['failed']);
+    }
+
+    public function testJsonOutputIsEmptySuccessWhenWildcardMatchesNothing(): void
+    {
+        $this->themeList->method('getAllThemes')->willReturn([]);
+
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['themeCodes' => ['Missing/*'], '--json' => true]);
+
+        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertEquals(
+            [
+                'dry_run' => false,
+                'duration_seconds' => 0.0,
+                'updated' => [],
+                'skipped' => [],
+                'failed' => [],
+            ],
+            json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR),
+        );
+    }
+
+    public function testJsonOutputFailsWithoutThemeCodes(): void
+    {
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['--json' => true]);
+
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
+        $this->assertSame(
+            ['error' => 'No themes specified. Pass one or more theme codes, e.g. Magento/luma.'],
+            json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR),
+        );
+    }
+
     private function createCommand(
         ?DependencyUpdater $dependencyUpdater = null,
         ?ThemePath $themePath = null,

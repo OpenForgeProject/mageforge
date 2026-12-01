@@ -105,6 +105,7 @@ class CompatibilityCheckCommand extends AbstractCommand
                 InputOption::VALUE_NONE,
                 'Force the Tailwind CSS v4 readiness check (runs automatically if Hyvä is installed via Composer)',
             );
+        $this->addFormatOption();
     }
 
     /**
@@ -296,6 +297,10 @@ class CompatibilityCheckCommand extends AbstractCommand
         // Run the compatibility check
         $results = $this->compatibilityChecker->check($this->io, $showAll, $scanThirdPartyOnly, !$includeVendor);
 
+        if ($this->isJsonOutput()) {
+            return $this->outputJson($results, $showAll, $scanThirdPartyOnly, !$includeVendor, $tailwind4);
+        }
+
         // Determine display mode:
         // showAll = show all modules including compatible ones
         // incompatibleOnly = show only modules with critical issues
@@ -331,6 +336,97 @@ class CompatibilityCheckCommand extends AbstractCommand
         return $results['summary']['criticalIssues'] > 0 || $tailwind4Errors > 0
             ? Cli::RETURN_FAILURE
             : Cli::RETURN_SUCCESS;
+    }
+
+    /**
+     * Write the scan results as JSON
+     *
+     * @param array $results
+     * @phpstan-param CheckResults $results
+     * @param bool $showAll
+     * @param bool $thirdPartyOnly
+     * @param bool $excludeVendor
+     * @param bool $tailwind4
+     * @return int
+     */
+    private function outputJson(
+        array $results,
+        bool $showAll,
+        bool $thirdPartyOnly,
+        bool $excludeVendor,
+        bool $tailwind4,
+    ): int {
+        $modules = [];
+        foreach ($results['modules'] as $moduleName => $data) {
+            if (!$showAll && $data['compatible'] && !$data['hasWarnings']) {
+                continue;
+            }
+
+            $modules[] = [
+                'name' => $moduleName,
+                'version' => $data['moduleInfo']['version'],
+                'status' => match (true) {
+                    !$data['compatible'] => 'incompatible',
+                    $data['hasWarnings'] => 'warnings',
+                    default => 'compatible',
+                },
+                'hyva_aware' => $data['moduleInfo']['isHyvaAware'],
+                'files' => $this->compatibilityChecker->getDetailedIssues($data),
+            ];
+        }
+
+        $hyvaVersion = $this->hyvaVersionDetector->getVersion();
+        $tailwind4Results = null;
+        $tailwind4Check = null;
+        if ($tailwind4 || $hyvaVersion !== null) {
+            $tailwind4Check = $this->tailwind4Checker->check($thirdPartyOnly, $excludeVendor);
+            $tailwind4Results = $this->tailwind4ToArray($tailwind4Check, $hyvaVersion);
+        }
+
+        $this->writeJson([
+            'summary' => $results['summary'],
+            'modules' => $modules,
+            'tailwind4' => $tailwind4Results,
+        ]);
+
+        $hasTailwind4Errors = $tailwind4Check !== null && $tailwind4Check['errors'] > 0;
+
+        return $results['summary']['criticalIssues'] > 0 || $hasTailwind4Errors
+            ? Cli::RETURN_FAILURE
+            : Cli::RETURN_SUCCESS;
+    }
+
+    /**
+     * Convert the Tailwind CSS v4 readiness results to a JSON-serialisable array
+     *
+     * @param array $results
+     * @phpstan-param Tailwind4Results $results
+     * @param string|null $hyvaVersion
+     * @return array<string, mixed>
+     */
+    private function tailwind4ToArray(array $results, ?string $hyvaVersion): array
+    {
+        $findings = [];
+        foreach ($results['sections'] as $name => $sectionFindings) {
+            foreach ($sectionFindings as $finding) {
+                $findings[] = [
+                    'section' => $name,
+                    'severity' => $finding->severity->value,
+                    'message' => $finding->message,
+                    'hint' => $finding->hint,
+                    'location' => $finding->getLocation(),
+                ];
+            }
+        }
+
+        return [
+            'hyva_version' => $hyvaVersion,
+            'themes' => $results['themes'],
+            'modules' => $results['modules'],
+            'errors' => $results['errors'],
+            'warnings' => $results['warnings'],
+            'findings' => $findings,
+        ];
     }
 
     /**

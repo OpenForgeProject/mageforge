@@ -67,6 +67,7 @@ class BuildCommand extends AbstractCommand
             )
             ->setAliases(['frontend:build']);
         $this->addParentThemeOptions();
+        $this->addFormatOption();
     }
 
     /**
@@ -87,6 +88,10 @@ class BuildCommand extends AbstractCommand
 
             // If wildcards matched nothing and no other explicit themes remain
             if (empty($themeCodes)) {
+                if ($this->isJsonOutput()) {
+                    $this->writeJson(['success' => true, 'duration_seconds' => 0.0, 'built' => [], 'failed' => []]);
+                }
+
                 return Command::SUCCESS;
             }
         }
@@ -98,6 +103,11 @@ class BuildCommand extends AbstractCommand
             $options = array_values(array_map(static fn($theme) => $theme->getCode(), $themes));
 
             // Check if we're in an interactive terminal environment
+            if ($this->isJsonOutput()) {
+                $this->writeJsonError('No themes specified. Pass one or more theme codes, e.g. Magento/luma.');
+                return Command::FAILURE;
+            }
+
             if (!$this->isInteractiveTerminal($output)) {
                 // Fallback for non-interactive environments
                 $this->displayAvailableThemes($this->io);
@@ -143,24 +153,25 @@ class BuildCommand extends AbstractCommand
 
         // Correct theme names first so parents are resolved for the final theme codes
         $validatedCodes = [];
-        $invalidCount = 0;
+        $invalidCodes = [];
         foreach ($themeCodes as $themeCode) {
             $validated = $this->validateAndCorrectTheme($themeCode, $this->io, $output);
             if ($validated === null) {
-                $invalidCount++;
+                $invalidCodes[] = $themeCode;
                 continue;
             }
             $validatedCodes[] = $validated;
         }
 
         if ($validatedCodes === []) {
+            $this->writeJsonError(sprintf('No valid themes found: %s', implode(', ', $invalidCodes)));
             return Command::FAILURE;
         }
 
         $validatedCodes = $this->expandWithParents($input, $output, $validatedCodes);
-        $result = $this->processBuildThemes($validatedCodes, $this->io, $output, $isVerbose);
+        $result = $this->processBuildThemes($validatedCodes, $this->io, $output, $isVerbose, $invalidCodes);
 
-        return $invalidCount > 0 ? Command::FAILURE : $result;
+        return $invalidCodes !== [] ? Command::FAILURE : $result;
     }
 
     /**
@@ -236,6 +247,7 @@ class BuildCommand extends AbstractCommand
      * @param SymfonyStyle $io
      * @param OutputInterface $output
      * @param bool $isVerbose
+     * @param array<string> $failedCodes Theme codes that were already rejected as invalid
      * @return int
      */
     private function processBuildThemes(
@@ -243,18 +255,20 @@ class BuildCommand extends AbstractCommand
         SymfonyStyle $io,
         OutputInterface $output,
         bool $isVerbose,
+        array $failedCodes = [],
     ): int {
         $startTime = microtime(true);
         $successList = [];
         $failedCount = 0;
         $totalThemes = count($themeCodes);
 
-        if ($isVerbose) {
+        if ($isVerbose || $this->isJsonOutput()) {
             $io->title(sprintf('Building %d theme(s)', $totalThemes));
 
             foreach ($themeCodes as $themeCode) {
                 if (!$this->processTheme($themeCode, $io, $output, $isVerbose, $successList)) {
                     $failedCount++;
+                    $failedCodes[] = $themeCode;
                 }
             }
         } else {
@@ -268,6 +282,7 @@ class BuildCommand extends AbstractCommand
                 if ($validatedTheme === null) {
                     // Theme validation failed or user cancelled - skip this theme
                     $failedCount++;
+                    $failedCodes[] = $themeCode;
                     continue;
                 }
 
@@ -296,6 +311,7 @@ class BuildCommand extends AbstractCommand
                     ));
                 } else {
                     $failedCount++;
+                    $failedCodes[] = $validatedTheme;
                     // Show that an error occurred while building the theme
                     $io->writeln(sprintf(
                         '   Building %s (%d of %d) ... <fg=red>failed</>',
@@ -307,7 +323,21 @@ class BuildCommand extends AbstractCommand
             }
         }
 
-        $this->displayBuildSummary($io, $successList, microtime(true) - $startTime);
+        $duration = microtime(true) - $startTime;
+        if ($this->isJsonOutput()) {
+            $this->writeJson([
+                'success' => $failedCodes === [],
+                'duration_seconds' => $this->roundSeconds($duration),
+                'built' => array_map(static fn(array $entry): array => [
+                    'theme' => $entry['theme'],
+                    'builder' => $entry['builder'],
+                    'hyva_version' => $entry['hyvaVersion'],
+                ], $successList),
+                'failed' => $failedCodes,
+            ]);
+        } else {
+            $this->displayBuildSummary($io, $successList, $duration);
+        }
 
         return $failedCount > 0 ? Command::FAILURE : Command::SUCCESS;
     }

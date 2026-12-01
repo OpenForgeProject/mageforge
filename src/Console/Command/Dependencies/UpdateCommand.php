@@ -60,6 +60,7 @@ class UpdateCommand extends AbstractCommand
             )
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Show outdated packages without changing anything')
             ->setAliases(['dependencies:update']);
+        $this->addFormatOption();
     }
 
     /**
@@ -81,6 +82,10 @@ class UpdateCommand extends AbstractCommand
         $themeCodes = $this->resolveThemeCodes($input, $output);
 
         if ($themeCodes === null) {
+            if ($this->isJsonOutput()) {
+                return $this->writeEmptyJsonResult($input, $dryRun);
+            }
+
             return Cli::RETURN_SUCCESS;
         }
 
@@ -88,11 +93,50 @@ class UpdateCommand extends AbstractCommand
 
         [$updatedThemes, $skippedThemes, $failedThemes] = $this->processThemes($themeCodes, $latest, $dryRun, $output);
 
-        $this->displaySummary($updatedThemes, $skippedThemes, $failedThemes, $dryRun, microtime(true) - $startTime);
+        $duration = microtime(true) - $startTime;
+        if ($this->isJsonOutput()) {
+            $this->writeJson([
+                'dry_run' => $dryRun,
+                'duration_seconds' => $this->roundSeconds($duration),
+                'updated' => $updatedThemes,
+                'skipped' => $skippedThemes,
+                'failed' => $failedThemes,
+            ]);
+        } else {
+            $this->displaySummary($updatedThemes, $skippedThemes, $failedThemes, $dryRun, $duration);
+        }
 
         if (!empty($failedThemes)) {
             return Cli::RETURN_FAILURE;
         }
+
+        return Cli::RETURN_SUCCESS;
+    }
+
+    /**
+     * Write the JSON result for runs that selected no themes
+     *
+     * Wildcards that matched nothing are a successful no-op; omitting the theme codes is an error.
+     *
+     * @param InputInterface $input
+     * @param bool $dryRun
+     * @return int
+     */
+    private function writeEmptyJsonResult(InputInterface $input, bool $dryRun): int
+    {
+        if ($input->getArgument('themeCodes') === []) {
+            $this->writeJsonError('No themes specified. Pass one or more theme codes, e.g. Magento/luma.');
+
+            return Cli::RETURN_FAILURE;
+        }
+
+        $this->writeJson([
+            'dry_run' => $dryRun,
+            'duration_seconds' => 0.0,
+            'updated' => [],
+            'skipped' => [],
+            'failed' => [],
+        ]);
 
         return Cli::RETURN_SUCCESS;
     }

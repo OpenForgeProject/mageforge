@@ -13,6 +13,8 @@ use OpenForgeProject\MageForge\Service\ThemeSuggester;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
+use Symfony\Component\Console\Output\ConsoleOutputInterface;
+use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
@@ -28,10 +30,28 @@ abstract class AbstractCommand extends Command
      */
     protected const COMMAND_PREFIX = 'mageforge';
 
+    protected const FORMAT_TABLE = 'table';
+    protected const FORMAT_JSON = 'json';
+
     /**
      * @var SymfonyStyle
      */
     protected SymfonyStyle $io;
+
+    /**
+     * @var bool Whether the current run produces JSON on stdout
+     */
+    private bool $jsonOutput = false;
+
+    /**
+     * @var bool Whether a JSON document was already written during the current run
+     */
+    private bool $jsonWritten = false;
+
+    /**
+     * @var OutputInterface Real standard output, kept separate from $io which logs to stderr in JSON mode
+     */
+    private OutputInterface $stdout;
 
     /**
      * @var array<string, string|null>
@@ -69,14 +89,148 @@ abstract class AbstractCommand extends Command
      */
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
+        $this->stdout = $output;
+        $this->jsonWritten = false;
+
+        $format = $this->resolveFormat($input);
+        if ($format === null) {
+            $this->io = new SymfonyStyle($input, $output);
+            $this->io->error(sprintf(
+                "Invalid format '%s'. Use '%s' or '%s'.",
+                $this->getFormatOptionValue($input),
+                self::FORMAT_TABLE,
+                self::FORMAT_JSON,
+            ));
+            return Cli::RETURN_FAILURE;
+        }
+
+        $this->jsonOutput = $format === self::FORMAT_JSON;
+        if ($this->jsonOutput) {
+            // Keep stdout reserved for the JSON document; progress and messages go to stderr
+            $output = $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : new NullOutput();
+        }
+
         $this->io = new SymfonyStyle($input, $output);
 
         try {
-            return $this->executeCommand($input, $output);
+            $result = $this->executeCommand($input, $output);
         } catch (\Exception $e) {
             $this->io->error($e->getMessage());
+            $this->writeJsonError($e->getMessage());
             return Cli::RETURN_FAILURE;
         }
+
+        if ($result !== Cli::RETURN_SUCCESS) {
+            $this->writeJsonError('The command failed. See stderr for details.');
+        }
+
+        return $result;
+    }
+
+    /**
+     * Add the --format and --json options for machine-readable output
+     *
+     * @return void
+     */
+    protected function addFormatOption(): void
+    {
+        $this->addOption(
+            'format',
+            null,
+            InputOption::VALUE_REQUIRED,
+            sprintf('Output format: %s or %s', self::FORMAT_TABLE, self::FORMAT_JSON),
+            self::FORMAT_TABLE,
+        )->addOption('json', null, InputOption::VALUE_NONE, 'Shortcut for --format=json');
+    }
+
+    /**
+     * Check whether the current run outputs JSON
+     *
+     * @return bool
+     */
+    protected function isJsonOutput(): bool
+    {
+        return $this->jsonOutput;
+    }
+
+    /**
+     * Write a JSON document to stdout
+     *
+     * @param mixed $data
+     * @return void
+     */
+    protected function writeJson(mixed $data): void
+    {
+        $this->stdout->writeln(
+            json_encode(
+                $data,
+                JSON_PRETTY_PRINT
+                | JSON_UNESCAPED_SLASHES
+                | JSON_UNESCAPED_UNICODE
+                | JSON_THROW_ON_ERROR
+                | JSON_INVALID_UTF8_SUBSTITUTE,
+            ),
+            OutputInterface::OUTPUT_RAW,
+        );
+        $this->jsonWritten = true;
+    }
+
+    /**
+     * Round a duration for JSON output
+     *
+     * @param float $seconds
+     * @return float
+     */
+    protected function roundSeconds(float $seconds): float
+    {
+        return round($seconds, 2);
+    }
+
+    /**
+     * Write a JSON error document to stdout when running in JSON mode
+     *
+     * @param string $message
+     * @return void
+     */
+    protected function writeJsonError(string $message): void
+    {
+        if ($this->jsonOutput && !$this->jsonWritten) {
+            $this->writeJson(['error' => $message]);
+        }
+    }
+
+    /**
+     * Resolve the requested output format
+     *
+     * @param InputInterface $input
+     * @return string|null The format, or null if it is invalid
+     */
+    private function resolveFormat(InputInterface $input): ?string
+    {
+        $definition = $this->getDefinition();
+        if (!$definition->hasOption('format')) {
+            return self::FORMAT_TABLE;
+        }
+
+        $format = $this->getFormatOptionValue($input);
+        if (!in_array($format, [self::FORMAT_TABLE, self::FORMAT_JSON], true)) {
+            return null;
+        }
+
+        return $definition->hasOption('json') && $input->getOption('json') ? self::FORMAT_JSON : $format;
+    }
+
+    /**
+     * Get the raw value of the --format option
+     *
+     * @param InputInterface $input
+     * @return string
+     */
+    private function getFormatOptionValue(InputInterface $input): string
+    {
+        $format = $input->getOption('format');
+
+        return is_string($format) ? $format : self::FORMAT_TABLE;
     }
 
     /**
@@ -302,6 +456,11 @@ abstract class AbstractCommand extends Command
      */
     protected function isInteractiveTerminal(OutputInterface $output): bool
     {
+        // Prompts would corrupt the JSON document and cannot be answered by agents
+        if ($this->jsonOutput) {
+            return false;
+        }
+
         // Check if output supports ANSI
         if (!$output->isDecorated()) {
             return false;

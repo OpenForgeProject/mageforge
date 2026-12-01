@@ -19,7 +19,6 @@ use OpenForgeProject\MageForge\Service\ThemeInfoCollector;
 use OpenForgeProject\MageForge\Service\ThemeSuggester;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
-use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
@@ -70,8 +69,8 @@ class InfoCommand extends AbstractCommand
                 InputArgument::OPTIONAL,
                 'Theme code (format: Vendor/theme), omit to select interactively',
             )
-            ->addOption('json', null, InputOption::VALUE_NONE, 'Output the information as JSON')
             ->setAliases(['m:t:i', 'frontend:info']);
+        $this->addFormatOption();
     }
 
     /**
@@ -85,9 +84,14 @@ class InfoCommand extends AbstractCommand
     {
         /** @var string|null $themeCode */
         $themeCode = $input->getArgument('themeCode');
-        $asJson = (bool) $input->getOption('json');
 
         if ($themeCode === null) {
+            if ($this->isJsonOutput()) {
+                $this->writeJsonError('No theme specified. Pass a theme code, e.g. Magento/luma.');
+
+                return Cli::RETURN_FAILURE;
+            }
+
             $themeCode = $this->selectThemeInteractively($input, $output);
             if ($themeCode === null) {
                 return Cli::RETURN_SUCCESS;
@@ -100,6 +104,7 @@ class InfoCommand extends AbstractCommand
         if ($path === null || $theme === null) {
             $suggestions = $this->themeSuggester->findSimilarThemes($themeCode);
             $this->io->error("Theme '$themeCode' is not installed.");
+            $this->writeJsonError("Theme '$themeCode' is not installed.");
             if ($suggestions !== []) {
                 $this->io->writeln('Did you mean: ' . implode(', ', $suggestions) . '?');
             }
@@ -126,8 +131,8 @@ class InfoCommand extends AbstractCommand
             'locales' => $this->infoCollector->getDeployedLocales($theme->getArea(), $theme->getCode()),
         ];
 
-        if ($asJson) {
-            $output->writeln(json_encode($info, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+        if ($this->isJsonOutput()) {
+            $this->writeJson($info);
             return Cli::RETURN_SUCCESS;
         }
 

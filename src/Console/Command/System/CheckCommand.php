@@ -51,6 +51,7 @@ class CheckCommand extends AbstractCommand
             ->setName($this->getCommandName('system', 'check'))
             ->setDescription('Displays system information like PHP version and Node.js version')
             ->setAliases(['system:check']);
+        $this->addFormatOption();
     }
 
     /**
@@ -78,7 +79,33 @@ class CheckCommand extends AbstractCommand
         $phpExtensions = $this->getImportantPhpExtensions();
         $diskSpace = $this->getDiskSpace();
 
-        $nodeVersionDisplay = Comparator::lessThan($nodeVersion, $latestLtsNodeVersion)
+        $nodeOutdated = Comparator::lessThan($nodeVersion, $latestLtsNodeVersion);
+
+        if ($this->isJsonOutput()) {
+            $this->writeJson([
+                'php' => ['version' => $phpVersion, 'memory_limit' => $this->getPhpMemoryLimit()],
+                'composer' => $composerVersion,
+                'node' => [
+                    'version' => $nodeVersion,
+                    'latest_lts' => $latestLtsNodeVersion,
+                    'outdated' => $nodeOutdated,
+                ],
+                'npm' => $npmVersion,
+                'git' => $gitVersion,
+                'database' => ['type' => $dbType, 'version' => $mysqlVersion],
+                'xdebug' => $xdebugStatus,
+                'redis' => $redisStatus,
+                'search_engine' => $searchEngineStatus,
+                'os' => $osInfo,
+                'disk_space' => $diskSpace,
+                'magento' => $magentoVersion,
+                'php_extensions' => array_column($phpExtensions, 1, 0),
+            ]);
+
+            return Cli::RETURN_SUCCESS;
+        }
+
+        $nodeVersionDisplay = $nodeOutdated
             ? "<fg=yellow>$nodeVersion</> (Latest LTS: <fg=green>$latestLtsNodeVersion</>)"
             : "$nodeVersion (Latest LTS: <fg=green>$latestLtsNodeVersion</>)";
 
