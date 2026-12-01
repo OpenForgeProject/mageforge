@@ -131,6 +131,16 @@ export const profilerMethods = {
 
     const body = document.createElement("div");
     body.className = "mageforge-tab-panel-body";
+    this._profilerScrollTop = 0;
+    body.addEventListener(
+      "scroll",
+      () => {
+        if (body.clientHeight > 0) {
+          this._profilerScrollTop = body.scrollTop;
+        }
+      },
+      { passive: true },
+    );
     this._profilerBodyEl = body;
 
     wrapper.appendChild(filterBar);
@@ -179,6 +189,20 @@ export const profilerMethods = {
     });
   },
 
+  _restoreProfilerBodyScroll(body, targetScrollTop) {
+    if (body.clientHeight > 0) {
+      body.scrollTop = targetScrollTop;
+      this._profilerScrollTop = body.scrollTop;
+    } else if (targetScrollTop > 0) {
+      requestAnimationFrame(() => {
+        if (body.clientHeight > 0) {
+          body.scrollTop = targetScrollTop;
+          this._profilerScrollTop = body.scrollTop;
+        }
+      });
+    }
+  },
+
   /**
    * Render complete Profiler view from current snapshot.
    */
@@ -191,7 +215,10 @@ export const profilerMethods = {
     const panelRoot =
       this._profilerBodyEl.parentElement || this._profilerBodyEl;
     const savedUiState = captureProfilerFocusAndScroll(panelRoot);
-    const prevBodyScrollTop = this._profilerBodyEl.scrollTop;
+    const prevBodyScrollTop =
+      this._profilerBodyEl.clientHeight > 0
+        ? this._profilerBodyEl.scrollTop
+        : (this._profilerScrollTop ?? 0);
 
     this._profilerFilterBar.innerHTML = "";
     const pills = document.createElement("div");
@@ -219,7 +246,7 @@ export const profilerMethods = {
     body.appendChild(this._buildProfilerKpiGrid(snap));
     this._appendFilteredProfilerSections(body, snap, activeFilter);
 
-    body.scrollTop = prevBodyScrollTop;
+    this._restoreProfilerBodyScroll(body, prevBodyScrollTop);
     restoreProfilerFocusAndScroll(panelRoot, savedUiState);
   },
 

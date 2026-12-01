@@ -30,6 +30,57 @@ const waterfallState = {
   selectedPhaseKey: "",
 };
 
+let viewportResizeObserver = null;
+
+function applyViewportScroll(wfViewport) {
+  if (!wfViewport || wfViewport.clientWidth <= 0) return false;
+  if (waterfallState.scrollLeft > 0) {
+    wfViewport.scrollLeft = waterfallState.scrollLeft;
+  }
+  waterfallState.scrollLeft = wfViewport.scrollLeft;
+  return true;
+}
+
+function restoreSavedFocus(rootEl, savedState) {
+  if (!savedState?.focusAttr || !savedState.focusValue) return true;
+  const candidates = rootEl.querySelectorAll(`[${savedState.focusAttr}]`);
+  const match = [...candidates].find(
+    (el) => el.getAttribute(savedState.focusAttr) === savedState.focusValue,
+  );
+  if (!match || match.disabled || match.getClientRects().length === 0) {
+    return false;
+  }
+  match.focus({ preventScroll: true });
+  return true;
+}
+
+function bindViewportScrollPersistence(viewport) {
+  viewportResizeObserver?.disconnect();
+  viewportResizeObserver = null;
+
+  viewport.addEventListener(
+    "scroll",
+    () => {
+      if (viewport.clientWidth > 0) {
+        waterfallState.scrollLeft = viewport.scrollLeft;
+      }
+    },
+    { passive: true },
+  );
+
+  if (typeof ResizeObserver === "undefined") return;
+
+  let wasVisible = viewport.clientWidth > 0;
+  viewportResizeObserver = new ResizeObserver(() => {
+    const isVisible = viewport.clientWidth > 0;
+    if (isVisible && !wasVisible) {
+      applyViewportScroll(viewport);
+    }
+    wasVisible = isVisible;
+  });
+  viewportResizeObserver.observe(viewport);
+}
+
 export function captureProfilerFocusAndScroll(rootEl) {
   if (!rootEl) return null;
   const wfViewport = rootEl.querySelector(".mageforge-wf-viewport");
@@ -59,18 +110,13 @@ export function captureProfilerFocusAndScroll(rootEl) {
 export function restoreProfilerFocusAndScroll(rootEl, savedState) {
   if (!rootEl) return;
   const wfViewport = rootEl.querySelector(".mageforge-wf-viewport");
-  if (wfViewport && wfViewport.isConnected && waterfallState.scrollLeft > 0) {
-    wfViewport.scrollLeft = waterfallState.scrollLeft;
-    waterfallState.scrollLeft = wfViewport.scrollLeft;
+  const scrollApplied = applyViewportScroll(wfViewport);
+  if (wfViewport && !scrollApplied && waterfallState.scrollLeft > 0) {
+    requestAnimationFrame(() => applyViewportScroll(wfViewport));
   }
 
-  if (!savedState?.focusAttr || !savedState.focusValue) return;
-  const candidates = rootEl.querySelectorAll(`[${savedState.focusAttr}]`);
-  const match = [...candidates].find(
-    (el) => el.getAttribute(savedState.focusAttr) === savedState.focusValue,
-  );
-  if (match && !match.disabled) {
-    match.focus({ preventScroll: true });
+  if (!restoreSavedFocus(rootEl, savedState)) {
+    requestAnimationFrame(() => restoreSavedFocus(rootEl, savedState));
   }
 }
 
@@ -983,13 +1029,7 @@ export function buildWaterfallChartBody(snap) {
   viewport.addEventListener("mouseleave", () =>
     setHoverDetail(defaultReadout, "cyan"),
   );
-  viewport.addEventListener(
-    "scroll",
-    () => {
-      waterfallState.scrollLeft = viewport.scrollLeft;
-    },
-    { passive: true },
-  );
+  bindViewportScrollPersistence(viewport);
 
   const zoomFactor = ZOOM_STEPS[waterfallState.zoomIndex] || 1;
   const canvas = document.createElement("div");
