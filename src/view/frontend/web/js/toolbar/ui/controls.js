@@ -116,6 +116,10 @@ export const controls = {
       this._outsideClickHandler = null;
     }
     this._releaseFocusTrap();
+    if (this._copyFeedbackTimer) {
+      clearTimeout(this._copyFeedbackTimer);
+      this._copyFeedbackTimer = null;
+    }
     if (this.container?.parentNode) {
       this.container.parentNode.removeChild(this.container);
     }

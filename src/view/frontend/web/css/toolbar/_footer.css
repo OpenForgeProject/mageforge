@@ -76,6 +76,24 @@
   outline-offset: 1px;
 }
 
+.mageforge-segmented-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--mageforge-border-strong);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.mageforge-segmented-btn.mageforge-segmented-btn--copied {
+  color: var(--mageforge-color-green);
+  background: var(--mageforge-color-green-alpha-15);
+}
+
+.mageforge-segmented-btn.mageforge-segmented-btn--error {
+  color: var(--mageforge-color-red);
+  background: var(--mageforge-color-red-alpha-15);
+}
+
 .mageforge-segmented-btn:disabled,
 .mageforge-segmented-btn.mageforge-export-btn--disabled {
   opacity: 0.38;

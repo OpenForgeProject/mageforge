@@ -4,26 +4,20 @@
 
 import { audits, auditGroups } from "./audits/index.js";
 import { performanceCollector } from "./profiler-collector.js";
+import { ICON_COPY, ICON_CHECK } from "./ui/constants.js";
+import {
+  collectExportData,
+  downloadTextFile,
+  formatAiMarkdown,
+  formatPlainText,
+  formatStandardMarkdown,
+  writeTextToClipboard,
+} from "./export.js";
 
 // Allow async DOM mutations to settle; 200ms gives async audits enough
 // time to finish after synchronous mutations (typically 1–2 frames = 16ms).
 const AUDIT_SETTLE_DELAY_MS = 200;
-
-/**
- * Make a selector safe for an inline code span inside a Markdown table cell.
- *
- * @param {string} selector
- * @returns {string}
- */
-function escapeMdCode(selector) {
-  // Backslashes stay as-is: they are literal inside code spans. Only the table
-  // delimiter needs escaping.
-  return selector
-    .replace(/`/g, "'")
-    .split("|")
-    .join("\\|")
-    .replace(/\s+/g, " ");
-}
+const COPY_FEEDBACK_MS = 1800;
 
 export const auditMethods = {
   /**
@@ -252,81 +246,98 @@ export const auditMethods = {
    * Collect the current audit state into a plain data structure shared by
    * all export formatters.
    *
-   * @returns {{ timestamp: string, url: string, audits: Array<object> }}
+   * @returns {object}
    */
   _collectExportData() {
-    const data = {
-      timestamp: new Date().toISOString(),
-      url: location.href,
-      audits: [],
-    };
-    audits.forEach((audit) => {
-      if (!this.activeAudits.has(audit.key)) return;
-      const item = this.menu?.querySelector(`[data-audit-key="${audit.key}"]`);
-      if (!item) return;
-
-      // Extract per-element selectors stored in the findings list DOM
-      const findings = Array.from(
-        item.querySelectorAll(".mageforge-audit-finding"),
-      ).map((row) => ({
-        selector:
-          row
-            .querySelector(".mageforge-finding-selector")
-            ?.textContent?.trim() ?? "",
-        severity: row.classList.contains("mageforge-audit-finding--warning")
-          ? "warning"
-          : "error",
-      }));
-
-      data.audits.push({
-        key: audit.key,
-        label: audit.label,
-        group: audit.group ?? null,
-        errors: parseInt(item.dataset.findingErrors || "0", 10),
-        warnings: parseInt(item.dataset.findingWarnings || "0", 10),
-        badge:
-          item
-            .querySelector(".mageforge-toolbar-menu-status")
-            ?.textContent?.trim() ?? "",
-        findings,
-      });
-    });
-    return data;
+    return collectExportData(this, audits);
   },
 
   /**
-   * Export all active audit findings in the given format.
+   * Copy an AI-optimised Markdown report (issues + Magento block/template
+   * paths) to the clipboard and show inline button confirmation.
+   *
+   * @param {HTMLButtonElement} [btn]
+   * @returns {Promise<boolean>}
+   */
+  async copyFindingsToClipboard(btn) {
+    const content = this._exportAsAiMd(this._collectExportData());
+    const ok = await writeTextToClipboard(content);
+
+    const targetBtn =
+      btn ??
+      this._exportBtnRow?.querySelector('[data-export-action="copy"]') ??
+      null;
+    if (!targetBtn) return ok;
+
+    if (this._copyFeedbackTimer) clearTimeout(this._copyFeedbackTimer);
+    targetBtn.classList.remove(
+      "mageforge-segmented-btn--copied",
+      "mageforge-segmented-btn--error",
+    );
+
+    if (ok) {
+      targetBtn.classList.add("mageforge-segmented-btn--copied");
+      targetBtn.innerHTML = `${ICON_CHECK}<span>Copied!</span>`;
+    } else {
+      targetBtn.classList.add("mageforge-segmented-btn--error");
+      targetBtn.innerHTML = `${ICON_COPY}<span>Failed</span>`;
+    }
+
+    this._copyFeedbackTimer = setTimeout(() => {
+      this._copyFeedbackTimer = null;
+      if (!targetBtn.isConnected) return;
+      targetBtn.classList.remove(
+        "mageforge-segmented-btn--copied",
+        "mageforge-segmented-btn--error",
+      );
+      targetBtn.innerHTML = `${ICON_COPY}<span>Copy</span>`;
+    }, COPY_FEEDBACK_MS);
+
+    return ok;
+  },
+
+  /**
+   * Export all active audit findings in the given format as a downloaded file.
    *
    * @param {'json'|'md'|'txt'} [format='json']
    */
   exportFindings(format = "json") {
     const data = this._collectExportData();
     const ts = Date.now();
-    let content, mimeType, ext;
 
     if (format === "md") {
-      content = this._exportAsMd(data);
-      mimeType = "text/markdown";
-      ext = "md";
-    } else if (format === "txt") {
-      content = this._exportAsTxt(data);
-      mimeType = "text/plain";
-      ext = "txt";
-    } else {
-      content = JSON.stringify(data, null, 2);
-      mimeType = "application/json";
-      ext = "json";
+      downloadTextFile(
+        this._exportAsMd(data),
+        "text/markdown",
+        `mageforge-audit-${ts}.md`,
+      );
+      return;
     }
 
-    const blob = new Blob([content], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `mageforge-audit-${ts}.${ext}`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (format === "txt") {
+      downloadTextFile(
+        this._exportAsTxt(data),
+        "text/plain",
+        `mageforge-audit-${ts}.txt`,
+      );
+      return;
+    }
+
+    downloadTextFile(
+      JSON.stringify(data, null, 2),
+      "application/json",
+      `mageforge-audit-${ts}.json`,
+    );
+  },
+
+  /**
+   * Format audit data as AI-optimised Markdown.
+   *
+   * @param {object} data
+   * @returns {string}
+   */
+  _exportAsAiMd(data) {
+    return formatAiMarkdown(data);
   },
 
   /**
@@ -336,62 +347,7 @@ export const auditMethods = {
    * @returns {string}
    */
   _exportAsMd(data) {
-    const lines = [
-      "# MageForge Audit Report",
-      "",
-      `**Date:** ${data.timestamp}`,
-      `**URL:** ${data.url}`,
-      "",
-      "## Summary",
-      "",
-    ];
-
-    if (!data.audits.length) {
-      lines.push("_No active audits._");
-    } else {
-      lines.push("| Audit | Group | Errors | Warnings |");
-      lines.push("|-------|-------|-------:|---------:|");
-      data.audits.forEach(({ label, group, errors, warnings }) => {
-        lines.push(`| ${label} | ${group ?? "—"} | ${errors} | ${warnings} |`);
-      });
-
-      const totalErrors = data.audits.reduce((s, a) => s + a.errors, 0);
-      const totalWarnings = data.audits.reduce((s, a) => s + a.warnings, 0);
-      lines.push(
-        "",
-        `**Total errors:** ${totalErrors} · **Total warnings:** ${totalWarnings}`,
-        "",
-        "## Details",
-      );
-
-      data.audits.forEach(
-        ({ label, group, errors, warnings, badge, findings }) => {
-          const icon = errors > 0 ? "❌" : warnings > 0 ? "⚠️" : "✅";
-          const groupNote = group ? ` \`${group}\`` : "";
-          lines.push("", `### ${icon} ${label}${groupNote}`, "");
-
-          if (findings.length > 0) {
-            lines.push("| Selector | Severity |");
-            lines.push("|----------|----------|");
-            findings.forEach(({ selector, severity }) => {
-              lines.push(`| \`${escapeMdCode(selector)}\` | ${severity} |`);
-            });
-          } else {
-            // Page-level audit: badge only, no element selectors
-            const detail = badge ? `badge: ${badge}` : "passed";
-            lines.push(`_Page-level check — ${detail}_`);
-          }
-        },
-      );
-    }
-
-    lines.push(
-      "",
-      "---",
-      "",
-      "_Generated by [MageForge](https://github.com/OpenForgeProject/mageforge)_",
-    );
-    return lines.join("\n");
+    return formatStandardMarkdown(data);
   },
 
   /**
@@ -401,62 +357,7 @@ export const auditMethods = {
    * @returns {string}
    */
   _exportAsTxt(data) {
-    const sep = "=".repeat(50);
-    const lines = [
-      "MageForge Audit Report",
-      sep,
-      `Date : ${data.timestamp}`,
-      `URL  : ${data.url}`,
-      sep,
-      "",
-    ];
-
-    if (!data.audits.length) {
-      lines.push("No active audits.");
-    } else {
-      // Group audits by their group key
-      const groups = {};
-      data.audits.forEach((audit) => {
-        const g = audit.group ?? "other";
-        (groups[g] = groups[g] ?? []).push(audit);
-      });
-
-      Object.entries(groups).forEach(([groupKey, groupAudits]) => {
-        lines.push(groupKey.toUpperCase(), "-".repeat(30));
-        groupAudits.forEach(({ label, errors, warnings, badge, findings }) => {
-          const status =
-            errors > 0 ? "[ERROR]" : warnings > 0 ? "[WARN] " : "[OK]   ";
-          const detail =
-            errors > 0
-              ? `${errors} error(s)`
-              : warnings > 0
-                ? `${warnings} warning(s)`
-                : badge || "passed";
-          lines.push(`  ${status} ${label}: ${detail}`);
-
-          // Render element selectors as indented tree
-          findings.forEach(({ selector, severity }, i) => {
-            const branch = i === findings.length - 1 ? "└─" : "├─";
-            const tag = severity === "warning" ? "[warn]" : "[err] ";
-            lines.push(`           ${branch} ${tag} ${selector}`);
-          });
-        });
-        lines.push("");
-      });
-
-      const totalErrors = data.audits.reduce((s, a) => s + a.errors, 0);
-      const totalWarnings = data.audits.reduce((s, a) => s + a.warnings, 0);
-      lines.push(
-        sep,
-        `Total: ${totalErrors} error(s), ${totalWarnings} warning(s)`,
-      );
-    }
-
-    lines.push(
-      "",
-      "Generated by MageForge (https://github.com/OpenForgeProject/mageforge)",
-    );
-    return lines.join("\n");
+    return formatPlainText(data);
   },
 
   /**

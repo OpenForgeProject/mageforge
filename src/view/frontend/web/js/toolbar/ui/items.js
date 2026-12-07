@@ -8,6 +8,104 @@
 import { getReadableSelector } from "../audits/highlight.js";
 import { GROUP_ICONS } from "./constants.js";
 
+/**
+ * WeakMap associating rendered `.mageforge-audit-finding` DOM rows with
+ * rich element & Magento block metadata for AI/report exports.
+ *
+ * @type {WeakMap<Element, { selector: string, severity: string, hint: string, blockMeta: object|null }>}
+ */
+export const findingMetaMap = new WeakMap();
+
+const TEXT_HINT_TAGS = new Set([
+  "button",
+  "a",
+  "label",
+  "summary",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+]);
+
+function findRootPageBuilderEl(el) {
+  let current = el;
+  let rootPb = null;
+  while (current && current !== document.body) {
+    if (current.hasAttribute?.("data-content-type")) rootPb = current;
+    current = current.parentElement;
+  }
+  return rootPb;
+}
+
+function findNearestSiblingBlockEl(rootEl) {
+  for (const prop of ["previousElementSibling", "nextElementSibling"]) {
+    let sib = rootEl[prop];
+    while (sib) {
+      if (sib.hasAttribute("data-mageforge-block")) return sib;
+      sib = sib[prop];
+    }
+  }
+  return null;
+}
+
+function resolveElementBlockMeta(el) {
+  if (!el?.closest) return null;
+  const direct = el.closest("[data-mageforge-block]");
+  const blockEl =
+    direct ??
+    (() => {
+      const rootPb = findRootPageBuilderEl(el);
+      return rootPb ? findNearestSiblingBlockEl(rootPb) : null;
+    })();
+  const raw = blockEl?.getAttribute("data-mageforge-block");
+  if (!raw) return null;
+
+  try {
+    const parsed = JSON.parse(raw);
+    return {
+      template: parsed.template || "",
+      block: parsed.block || "",
+      alias: parsed.alias || "",
+      module: parsed.module || "",
+      override:
+        parsed.override === "1" ||
+        Boolean(parsed.template?.startsWith("app/design/")),
+      cmsBlockId: parsed.cmsBlockId || "",
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function resolveMediaOrMetaHint(el, tag) {
+  if (tag === "script" || tag === "img") return el.getAttribute("src") || "";
+  if (tag === "link") return el.getAttribute("href") || "";
+  if (tag === "meta") {
+    return el.getAttribute("name") || el.getAttribute("property") || "";
+  }
+  return null;
+}
+
+function extractElementHint(el) {
+  if (!el?.tagName) return "";
+  const tag = el.tagName.toLowerCase();
+  const mediaHint = resolveMediaOrMetaHint(el, tag);
+  if (mediaHint !== null) return mediaHint;
+
+  const attrHint =
+    el.getAttribute("aria-label") ||
+    el.getAttribute("title") ||
+    el.getAttribute("name") ||
+    (tag === "a" ? el.getAttribute("href") : "");
+  if (attrHint && attrHint !== "#") return attrHint.trim();
+
+  if (!TEXT_HINT_TAGS.has(tag)) return "";
+  const text = (el.textContent || "").replace(/\s+/g, " ").trim();
+  return text.length > 50 ? `${text.slice(0, 47)}...` : text;
+}
+
 export const itemMethods = {
   /**
    * Create a single audit row: icon | label + status badge | toggle | findings list.
@@ -191,6 +289,13 @@ export const itemMethods = {
         row.appendChild(treeEl);
         row.appendChild(selectorEl);
         row.appendChild(actionsWrap);
+
+        findingMetaMap.set(row, {
+          selector: selectorStr,
+          severity,
+          hint: extractElementHint(el),
+          blockMeta: resolveElementBlockMeta(el),
+        });
 
         row.addEventListener("click", (e) => {
           e.stopPropagation();
@@ -433,14 +538,14 @@ export const itemMethods = {
   },
 
   /**
-   * Enable or disable the Export JSON button based on whether any audits
-   * are currently active.
+   * Enable or disable the footer Copy & Export buttons based on whether any
+   * audits are currently active.
    */
   updateExportButton() {
     if (!this._exportBtnRow) return;
     const hasActive = this.activeAudits.size > 0;
     this._exportBtnRow
-      .querySelectorAll("[data-export-format]")
+      .querySelectorAll("[data-export-format], [data-export-action]")
       .forEach((btn) => {
         btn.disabled = !hasActive;
         btn.classList.toggle("mageforge-export-btn--disabled", !hasActive);
