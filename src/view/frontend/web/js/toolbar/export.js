@@ -22,12 +22,18 @@ export function escapeMdCode(value) {
     .trim();
 }
 
+const HTML_ENTITIES = {
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&amp;": "&",
+};
+
 function decodeHtmlEntities(text) {
-  return String(text ?? "")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&")
-    .replace(/&quot;/g, '"');
+  return String(text ?? "").replace(
+    /&(lt|gt|quot|amp);/g,
+    (entity) => HTML_ENTITIES[entity] ?? entity,
+  );
 }
 
 function wrapBareHtmlTags(text) {
