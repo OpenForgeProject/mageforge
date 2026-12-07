@@ -149,7 +149,37 @@ function resolveBadgeIssueCounts(item, findings) {
   return readStatusBadgeCounts(item);
 }
 
-function collectAuditItemData(audit, item) {
+function resolveDomBadgeStatus(statusEl) {
+  if (!statusEl) return "success";
+  if (statusEl.classList.contains("mageforge-toolbar-menu-status--error")) {
+    return "error";
+  }
+  if (statusEl.classList.contains("mageforge-toolbar-menu-status--warning")) {
+    return "warning";
+  }
+  return "success";
+}
+
+function resolveAuditItemStatus(context, auditKey, statusEl, errors, warnings) {
+  if (errors > 0) return "error";
+  if (warnings > 0) return "warning";
+  const mapped = context?._auditStatus?.get?.(auditKey);
+  if (mapped === "error" || mapped === "warning" || mapped === "success") {
+    return mapped;
+  }
+  return resolveDomBadgeStatus(statusEl);
+}
+
+function resolveAuditItemDetail(item) {
+  const descEl = item.querySelector(".mageforge-toolbar-menu-desc");
+  if (descEl?.classList.contains("mageforge-active")) {
+    return descEl.textContent?.trim() || "";
+  }
+  const emptyJsonLd = item.querySelector(".mageforge-jsonld-empty");
+  return emptyJsonLd ? emptyJsonLd.textContent.trim() : "";
+}
+
+function collectAuditItemData(context, audit, item) {
   const domRows = Array.from(item.querySelectorAll(".mageforge-audit-finding"));
   const findings =
     domRows.length > 0
@@ -157,23 +187,26 @@ function collectAuditItemData(audit, item) {
       : collectJsonLdFindings(item);
 
   const { errors, warnings } = resolveBadgeIssueCounts(item, findings);
-  const descEl = item.querySelector(".mageforge-toolbar-menu-desc");
-  const detail = descEl?.classList.contains("mageforge-active")
-    ? descEl.textContent?.trim() || ""
-    : "";
+  const statusEl = item.querySelector(".mageforge-toolbar-menu-status");
+  const status = resolveAuditItemStatus(
+    context,
+    audit.key,
+    statusEl,
+    errors,
+    warnings,
+  );
+  const detail = resolveAuditItemDetail(item);
 
   return {
     key: audit.key,
     label: audit.label,
     group: audit.group ?? null,
+    status,
     description: decodeHtmlEntities(audit.description || ""),
     ...(detail ? { detail } : {}),
     errors,
     warnings,
-    badge:
-      item
-        .querySelector(".mageforge-toolbar-menu-status")
-        ?.textContent?.trim() ?? "",
+    badge: statusEl?.textContent?.trim() ?? "",
     findings,
   };
 }
@@ -196,7 +229,7 @@ export function collectExportData(context, audits) {
   const auditEntries = [];
   activeAuditDefs.forEach((audit) => {
     const item = context.menu?.querySelector(`[data-audit-key="${audit.key}"]`);
-    if (item) auditEntries.push(collectAuditItemData(audit, item));
+    if (item) auditEntries.push(collectAuditItemData(context, audit, item));
   });
 
   return {
@@ -262,6 +295,17 @@ function appendFindingGroupLines(lines, findings, indent = "") {
   }
 }
 
+function buildFindingGroupKey(finding) {
+  if (!finding.template && !finding.cmsBlockId) return "__unattributed__";
+  return [
+    finding.template || "",
+    finding.block || "",
+    finding.module || "",
+    finding.cmsBlockId || "",
+    finding.override ? "1" : "0",
+  ].join("\0");
+}
+
 function appendAiAuditFindings(lines, findings) {
   if (!findings.length) return;
 
@@ -273,28 +317,48 @@ function appendAiAuditFindings(lines, findings) {
     return;
   }
 
-  const byTemplate = new Map();
+  const byBlockGroup = new Map();
   findings.forEach((f) => {
-    const groupKey =
-      f.template || (f.cmsBlockId ? `cms:${f.cmsBlockId}` : "__unattributed__");
-    const bucket = byTemplate.get(groupKey) ?? [];
+    const groupKey = buildFindingGroupKey(f);
+    const bucket = byBlockGroup.get(groupKey) ?? [];
     bucket.push(f);
-    byTemplate.set(groupKey, bucket);
+    byBlockGroup.set(groupKey, bucket);
   });
 
-  byTemplate.forEach((groupFindings) => {
+  byBlockGroup.forEach((groupFindings) => {
     lines.push(formatTemplateGroupHeader(groupFindings[0]));
     appendFindingGroupLines(lines, groupFindings, "  ");
   });
 }
 
-function formatIssueCountSummary(errors, warnings) {
+function isAuditError(audit) {
+  return audit.errors > 0 || audit.status === "error";
+}
+
+function isAuditFailing(audit) {
+  return (
+    isAuditError(audit) || audit.warnings > 0 || audit.status === "warning"
+  );
+}
+
+function compareFailingAudits(a, b) {
+  const errRankDiff = Number(isAuditError(b)) - Number(isAuditError(a));
+  if (errRankDiff !== 0) return errRankDiff;
+  return b.errors - a.errors || b.warnings - a.warnings;
+}
+
+function formatIssueCountSummary(audit) {
   const parts = [];
-  if (errors > 0) parts.push(`${errors} error${errors !== 1 ? "s" : ""}`);
-  if (warnings > 0) {
-    parts.push(`${warnings} warning${warnings !== 1 ? "s" : ""}`);
+  if (audit.errors > 0) {
+    parts.push(`${audit.errors} error${audit.errors !== 1 ? "s" : ""}`);
   }
-  return parts.join(", ");
+  if (audit.warnings > 0) {
+    parts.push(`${audit.warnings} warning${audit.warnings !== 1 ? "s" : ""}`);
+  }
+  if (parts.length > 0) return parts.join(", ");
+
+  const level = isAuditError(audit) ? "error" : "warning";
+  return audit.badge ? `${level} (badge: ${audit.badge})` : level;
 }
 
 function appendAiReportHeader(lines, data) {
@@ -307,9 +371,9 @@ function appendAiReportHeader(lines, data) {
 }
 
 function appendAiAuditSection(lines, audit) {
-  const tag = audit.errors > 0 ? "ERROR" : "WARN";
+  const tag = isAuditError(audit) ? "ERROR" : "WARN";
   const groupPart = audit.group ? ` (\`${audit.group}\`)` : "";
-  const counts = formatIssueCountSummary(audit.errors, audit.warnings);
+  const counts = formatIssueCountSummary(audit);
   lines.push("", `### [${tag}] ${audit.label}${groupPart} — ${counts}`);
 
   if (audit.detail) {
@@ -340,9 +404,7 @@ export function formatAiMarkdown(data) {
     return lines.join("\n");
   }
 
-  const failing = data.audits
-    .filter((a) => a.errors > 0 || a.warnings > 0)
-    .sort((a, b) => b.errors - a.errors || b.warnings - a.warnings);
+  const failing = data.audits.filter(isAuditFailing).sort(compareFailingAudits);
 
   if (!failing.length) {
     lines.push(
@@ -352,8 +414,14 @@ export function formatAiMarkdown(data) {
   }
 
   const passedCount = data.audits.length - failing.length;
-  const totalErrors = failing.reduce((s, a) => s + a.errors, 0);
-  const totalWarnings = failing.reduce((s, a) => s + a.warnings, 0);
+  const totalErrors = failing.reduce(
+    (s, a) => s + (a.errors || (isAuditError(a) ? 1 : 0)),
+    0,
+  );
+  const totalWarnings = failing.reduce(
+    (s, a) => s + (a.warnings || (!isAuditError(a) ? 1 : 0)),
+    0,
+  );
   const passedNote = passedCount > 0 ? ` (${passedCount} passed omitted)` : "";
   lines.push(
     `- **Summary:** ${totalErrors} error(s), ${totalWarnings} warning(s) across ${failing.length} audit(s)${passedNote}`,
@@ -365,26 +433,41 @@ export function formatAiMarkdown(data) {
   return lines.join("\n");
 }
 
+function resolveAuditIcon(audit) {
+  if (isAuditError(audit)) return "❌";
+  if (isAuditFailing(audit)) return "⚠️";
+  return "✅";
+}
+
+function formatMdPageCheckSummary(audit) {
+  if (audit.detail) return audit.detail;
+  if (isAuditFailing(audit)) {
+    const level = isAuditError(audit) ? "error" : "warning";
+    return audit.badge ? `${level} (badge: ${audit.badge})` : level;
+  }
+  return audit.badge ? `badge: ${audit.badge}` : "passed";
+}
+
 function appendStandardMdAuditSection(lines, audit) {
-  const { label, group, errors, warnings, badge, detail, findings } = audit;
-  const icon = errors > 0 ? "❌" : warnings > 0 ? "⚠️" : "✅";
+  const { label, group, findings } = audit;
+  const icon = resolveAuditIcon(audit);
   const groupNote = group ? ` \`${group}\`` : "";
   lines.push("", `### ${icon} ${label}${groupNote}`, "");
 
   if (findings.length > 0) {
-    lines.push("| Selector | Severity | Template |");
-    lines.push("|----------|----------|----------|");
-    findings.forEach(({ selector, severity, template }) => {
+    lines.push("| Selector | Severity | Details | Template |");
+    lines.push("|----------|----------|---------|----------|");
+    findings.forEach(({ selector, severity, hint, template }) => {
+      const hintCell = hint ? `\`${escapeMdCode(hint)}\`` : "—";
       const tplCell = template ? `\`${escapeMdCode(template)}\`` : "—";
       lines.push(
-        `| \`${escapeMdCode(selector)}\` | ${severity} | ${tplCell} |`,
+        `| \`${escapeMdCode(selector)}\` | ${severity} | ${hintCell} | ${tplCell} |`,
       );
     });
     return;
   }
 
-  const summary = detail || (badge ? `badge: ${badge}` : "passed");
-  lines.push(`_Page-level check — ${summary}_`);
+  lines.push(`_Page-level check — ${formatMdPageCheckSummary(audit)}_`);
 }
 
 /**
@@ -406,10 +489,17 @@ export function formatStandardMarkdown(data) {
   if (!data.audits.length) {
     lines.push("_No active audits._");
   } else {
-    lines.push("| Audit | Group | Errors | Warnings |");
-    lines.push("|-------|-------|-------:|---------:|");
-    data.audits.forEach(({ label, group, errors, warnings }) => {
-      lines.push(`| ${label} | ${group ?? "—"} | ${errors} | ${warnings} |`);
+    lines.push("| Audit | Group | Status | Errors | Warnings |");
+    lines.push("|-------|-------|--------|-------:|---------:|");
+    data.audits.forEach((audit) => {
+      const statusLabel = isAuditError(audit)
+        ? "error"
+        : isAuditFailing(audit)
+          ? "warning"
+          : "passed";
+      lines.push(
+        `| ${audit.label} | ${audit.group ?? "—"} | ${statusLabel} | ${audit.errors} | ${audit.warnings} |`,
+      );
     });
 
     const totalErrors = data.audits.reduce((s, a) => s + a.errors, 0);
@@ -436,21 +526,34 @@ export function formatStandardMarkdown(data) {
 function formatTxtAuditDetail(audit) {
   if (audit.errors > 0) return `${audit.errors} error(s)`;
   if (audit.warnings > 0) return `${audit.warnings} warning(s)`;
+  if (audit.detail) return audit.detail;
+  if (isAuditFailing(audit)) {
+    const level = isAuditError(audit) ? "error" : "warning";
+    return audit.badge ? `${level} (badge: ${audit.badge})` : level;
+  }
   return audit.badge || "passed";
+}
+
+function resolveTxtStatusTag(audit) {
+  if (isAuditError(audit)) return "[ERROR]";
+  if (isAuditFailing(audit)) return "[WARN] ";
+  return "[OK]   ";
 }
 
 function appendPlainTextGroup(lines, groupKey, groupAudits) {
   lines.push(groupKey.toUpperCase(), "-".repeat(30));
   groupAudits.forEach((audit) => {
-    const status =
-      audit.errors > 0 ? "[ERROR]" : audit.warnings > 0 ? "[WARN] " : "[OK]   ";
+    const status = resolveTxtStatusTag(audit);
     lines.push(`  ${status} ${audit.label}: ${formatTxtAuditDetail(audit)}`);
 
-    audit.findings.forEach(({ selector, severity, template }, i) => {
+    audit.findings.forEach(({ selector, severity, hint, template }, i) => {
       const branch = i === audit.findings.length - 1 ? "└─" : "├─";
       const tag = severity === "warning" ? "[warn]" : "[err] ";
+      const hintSuffix = hint ? ` — ${hint}` : "";
       const tplSuffix = template ? ` (${template})` : "";
-      lines.push(`           ${branch} ${tag} ${selector}${tplSuffix}`);
+      lines.push(
+        `           ${branch} ${tag} ${selector}${hintSuffix}${tplSuffix}`,
+      );
     });
   });
   lines.push("");

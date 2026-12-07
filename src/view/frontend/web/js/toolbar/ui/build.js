@@ -1155,6 +1155,13 @@ export const buildMethods = {
     });
     footerRow.appendChild(this._exportBtnRow);
 
+    this._exportStatusEl = document.createElement("span");
+    this._exportStatusEl.className = "mageforge-sr-only";
+    this._exportStatusEl.setAttribute("role", "status");
+    this._exportStatusEl.setAttribute("aria-live", "polite");
+    this._exportStatusEl.setAttribute("aria-atomic", "true");
+    footerRow.appendChild(this._exportStatusEl);
+
     footer.appendChild(footerRow);
     this._updateResetAllButton();
 

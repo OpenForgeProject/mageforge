@@ -130,6 +130,7 @@ export const controls = {
     this.runAllButton = null;
     this.resetButton = null;
     this._exportBtnRow = null;
+    this._exportStatusEl = null;
     this._themeToggleGroup = null;
     this._dockModeBtn = null;
     this._dockScorePillEl = null;

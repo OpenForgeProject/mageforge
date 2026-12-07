@@ -253,8 +253,23 @@ export const auditMethods = {
   },
 
   /**
+   * Announce an export/clipboard outcome via the persistent footer live region.
+   *
+   * @param {string} message
+   */
+  _announceExportStatus(message) {
+    const statusEl = this._exportStatusEl;
+    if (!statusEl) return;
+    statusEl.textContent = "";
+    if (!message) return;
+    queueMicrotask(() => {
+      if (statusEl.isConnected) statusEl.textContent = message;
+    });
+  },
+
+  /**
    * Copy an AI-optimised Markdown report (issues + Magento block/template
-   * paths) to the clipboard and show inline button confirmation.
+   * paths) to the clipboard and show inline + screen-reader confirmation.
    *
    * @param {HTMLButtonElement} [btn]
    * @returns {Promise<boolean>}
@@ -262,6 +277,12 @@ export const auditMethods = {
   async copyFindingsToClipboard(btn) {
     const content = this._exportAsAiMd(this._collectExportData());
     const ok = await writeTextToClipboard(content);
+
+    this._announceExportStatus(
+      ok
+        ? "Copied AI-optimised audit report to clipboard."
+        : "Failed to copy audit report to clipboard.",
+    );
 
     const targetBtn =
       btn ??
@@ -277,18 +298,33 @@ export const auditMethods = {
 
     if (ok) {
       targetBtn.classList.add("mageforge-segmented-btn--copied");
+      targetBtn.setAttribute(
+        "aria-label",
+        "Copied AI-optimised Markdown report to clipboard",
+      );
       targetBtn.innerHTML = `${ICON_CHECK}<span>Copied!</span>`;
     } else {
       targetBtn.classList.add("mageforge-segmented-btn--error");
+      targetBtn.setAttribute(
+        "aria-label",
+        "Failed to copy AI-optimised Markdown report to clipboard",
+      );
       targetBtn.innerHTML = `${ICON_COPY}<span>Failed</span>`;
     }
 
     this._copyFeedbackTimer = setTimeout(() => {
       this._copyFeedbackTimer = null;
+      if (this._exportStatusEl?.isConnected) {
+        this._exportStatusEl.textContent = "";
+      }
       if (!targetBtn.isConnected) return;
       targetBtn.classList.remove(
         "mageforge-segmented-btn--copied",
         "mageforge-segmented-btn--error",
+      );
+      targetBtn.setAttribute(
+        "aria-label",
+        "Copy AI-optimised Markdown report to clipboard",
       );
       targetBtn.innerHTML = `${ICON_COPY}<span>Copy</span>`;
     }, COPY_FEEDBACK_MS);
