@@ -120,6 +120,10 @@ export const controls = {
       clearTimeout(this._copyFeedbackTimer);
       this._copyFeedbackTimer = null;
     }
+    if (this._announceRafId && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this._announceRafId);
+      this._announceRafId = null;
+    }
     if (this.container?.parentNode) {
       this.container.parentNode.removeChild(this.container);
     }

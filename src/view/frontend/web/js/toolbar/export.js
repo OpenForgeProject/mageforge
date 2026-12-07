@@ -128,25 +128,36 @@ function countFindingSeverities(findings) {
   return { errors, warnings };
 }
 
-function readStatusBadgeCounts(item) {
-  const status = item.querySelector(".mageforge-toolbar-menu-status");
-  const count = parseInt(status?.textContent || "0", 10) || 0;
-  if (!count || !status) return { errors: 0, warnings: 0 };
-  if (status.classList.contains("mageforge-toolbar-menu-status--error")) {
+function isUnavailableBadge(item, badge) {
+  return (
+    item.dataset?.auditUnavailable === "1" || badge.toUpperCase() === "N/A"
+  );
+}
+
+function readStatusBadgeCounts(statusEl, badge) {
+  const count = /^\d+$/.test(badge) ? parseInt(badge, 10) : 0;
+  if (!count || !statusEl) return { errors: 0, warnings: 0 };
+  if (statusEl.classList.contains("mageforge-toolbar-menu-status--error")) {
     return { errors: count, warnings: 0 };
   }
-  if (status.classList.contains("mageforge-toolbar-menu-status--warning")) {
+  if (statusEl.classList.contains("mageforge-toolbar-menu-status--warning")) {
     return { errors: 0, warnings: count };
   }
   return { errors: 0, warnings: 0 };
 }
 
-function resolveBadgeIssueCounts(item, findings) {
+function resolveBadgeIssueCounts(item, statusEl, badge, findings) {
+  if (isUnavailableBadge(item, badge)) {
+    return { errors: 0, warnings: 0 };
+  }
+
   const errors = parseInt(item.dataset.findingErrors || "0", 10);
   const warnings = parseInt(item.dataset.findingWarnings || "0", 10);
-  if (errors || warnings) return { errors, warnings };
+  if (errors || warnings || item.dataset.explicitCounts === "1") {
+    return { errors, warnings };
+  }
   if (findings.length > 0) return countFindingSeverities(findings);
-  return readStatusBadgeCounts(item);
+  return readStatusBadgeCounts(statusEl, badge);
 }
 
 function resolveDomBadgeStatus(statusEl) {
@@ -160,7 +171,16 @@ function resolveDomBadgeStatus(statusEl) {
   return "success";
 }
 
-function resolveAuditItemStatus(context, auditKey, statusEl, errors, warnings) {
+function resolveAuditItemStatus(
+  context,
+  auditKey,
+  item,
+  statusEl,
+  badge,
+  errors,
+  warnings,
+) {
+  if (isUnavailableBadge(item, badge)) return "unavailable";
   if (errors > 0) return "error";
   if (warnings > 0) return "warning";
   const mapped = context?._auditStatus?.get?.(auditKey);
@@ -186,12 +206,20 @@ function collectAuditItemData(context, audit, item) {
       ? domRows.map(buildFindingEntryFromRow)
       : collectJsonLdFindings(item);
 
-  const { errors, warnings } = resolveBadgeIssueCounts(item, findings);
   const statusEl = item.querySelector(".mageforge-toolbar-menu-status");
+  const badge = statusEl?.textContent?.trim() ?? "";
+  const { errors, warnings } = resolveBadgeIssueCounts(
+    item,
+    statusEl,
+    badge,
+    findings,
+  );
   const status = resolveAuditItemStatus(
     context,
     audit.key,
+    item,
     statusEl,
+    badge,
     errors,
     warnings,
   );
@@ -206,7 +234,7 @@ function collectAuditItemData(context, audit, item) {
     ...(detail ? { detail } : {}),
     errors,
     warnings,
-    badge: statusEl?.textContent?.trim() ?? "",
+    badge,
     findings,
   };
 }
@@ -331,11 +359,18 @@ function appendAiAuditFindings(lines, findings) {
   });
 }
 
+function isAuditUnavailable(audit) {
+  return audit.status === "unavailable";
+}
+
 function isAuditError(audit) {
-  return audit.errors > 0 || audit.status === "error";
+  return (
+    !isAuditUnavailable(audit) && (audit.errors > 0 || audit.status === "error")
+  );
 }
 
 function isAuditFailing(audit) {
+  if (isAuditUnavailable(audit)) return false;
   return (
     isAuditError(audit) || audit.warnings > 0 || audit.status === "warning"
   );
@@ -385,12 +420,41 @@ function appendAiAuditSection(lines, audit) {
   appendAiAuditFindings(lines, audit.findings);
 }
 
+function appendAiUnavailableSection(lines, unavailable) {
+  if (!unavailable.length) return;
+  lines.push("", "## Unavailable Checks", "");
+  unavailable.forEach((audit) => {
+    const groupPart = audit.group ? ` (\`${audit.group}\`)` : "";
+    const reason =
+      wrapBareHtmlTags(audit.detail) || "Not supported in current browser.";
+    lines.push(`- **${audit.label}**${groupPart} — ${reason}`);
+  });
+}
+
+function formatAiSummaryLine(totalCount, failing, unavailable) {
+  const passedCount = totalCount - failing.length - unavailable.length;
+  if (!failing.length && !unavailable.length) {
+    return `- **Summary:** All ${totalCount} active audit(s) passed with 0 errors and 0 warnings.`;
+  }
+  if (!failing.length) {
+    return `- **Summary:** ${passedCount} audit(s) passed with 0 errors and 0 warnings (${unavailable.length} unavailable in current browser)`;
+  }
+
+  const totalErrors = failing.reduce((s, a) => s + a.errors, 0);
+  const totalWarnings = failing.reduce((s, a) => s + a.warnings, 0);
+  const notes = [];
+  if (unavailable.length > 0) notes.push(`${unavailable.length} unavailable`);
+  if (passedCount > 0) notes.push(`${passedCount} passed omitted`);
+  const suffix = notes.length > 0 ? ` (${notes.join(", ")})` : "";
+  return `- **Summary:** ${totalErrors} error(s), ${totalWarnings} warning(s) across ${failing.length} failing audit(s)${suffix}`;
+}
+
 /**
  * Format audit data as an AI-optimised Markdown prompt context:
  * - Includes storefront context (URL, Magento page type, active theme, score)
- * - Focuses only on failing/warning audits to keep token usage lean
+ * - Emits failing/warning checks and reports unavailable checks separately
+ * - Omits only genuinely passed checks to keep token usage lean
  * - Groups findings by Magento `.phtml` template + block metadata when available
- * - Deduplicates repeated selectors with occurrence counts
  *
  * @param {object} data
  * @returns {string}
@@ -405,42 +469,35 @@ export function formatAiMarkdown(data) {
   }
 
   const failing = data.audits.filter(isAuditFailing).sort(compareFailingAudits);
+  const unavailable = data.audits.filter(isAuditUnavailable);
+  lines.push(formatAiSummaryLine(data.audits.length, failing, unavailable));
 
-  if (!failing.length) {
-    lines.push(
-      `- **Summary:** All ${data.audits.length} active audit(s) passed with 0 errors and 0 warnings.`,
-    );
-    return lines.join("\n");
+  if (failing.length > 0) {
+    lines.push("", "## Issues Found");
+    failing.forEach((audit) => appendAiAuditSection(lines, audit));
   }
 
-  const passedCount = data.audits.length - failing.length;
-  const totalErrors = failing.reduce(
-    (s, a) => s + (a.errors || (isAuditError(a) ? 1 : 0)),
-    0,
-  );
-  const totalWarnings = failing.reduce(
-    (s, a) => s + (a.warnings || (!isAuditError(a) ? 1 : 0)),
-    0,
-  );
-  const passedNote = passedCount > 0 ? ` (${passedCount} passed omitted)` : "";
-  lines.push(
-    `- **Summary:** ${totalErrors} error(s), ${totalWarnings} warning(s) across ${failing.length} audit(s)${passedNote}`,
-    "",
-    "## Issues Found",
-  );
-
-  failing.forEach((audit) => appendAiAuditSection(lines, audit));
+  appendAiUnavailableSection(lines, unavailable);
   return lines.join("\n");
 }
 
 function resolveAuditIcon(audit) {
+  if (isAuditUnavailable(audit)) return "⚪";
   if (isAuditError(audit)) return "❌";
   if (isAuditFailing(audit)) return "⚠️";
   return "✅";
 }
 
+function resolveAuditStatusLabel(audit) {
+  if (isAuditUnavailable(audit)) return "unavailable";
+  if (isAuditError(audit)) return "error";
+  if (isAuditFailing(audit)) return "warning";
+  return "passed";
+}
+
 function formatMdPageCheckSummary(audit) {
   if (audit.detail) return audit.detail;
+  if (isAuditUnavailable(audit)) return "unavailable in current browser";
   if (isAuditFailing(audit)) {
     const level = isAuditError(audit) ? "error" : "warning";
     return audit.badge ? `${level} (badge: ${audit.badge})` : level;
@@ -492,11 +549,7 @@ export function formatStandardMarkdown(data) {
     lines.push("| Audit | Group | Status | Errors | Warnings |");
     lines.push("|-------|-------|--------|-------:|---------:|");
     data.audits.forEach((audit) => {
-      const statusLabel = isAuditError(audit)
-        ? "error"
-        : isAuditFailing(audit)
-          ? "warning"
-          : "passed";
+      const statusLabel = resolveAuditStatusLabel(audit);
       lines.push(
         `| ${audit.label} | ${audit.group ?? "—"} | ${statusLabel} | ${audit.errors} | ${audit.warnings} |`,
       );
@@ -527,6 +580,7 @@ function formatTxtAuditDetail(audit) {
   if (audit.errors > 0) return `${audit.errors} error(s)`;
   if (audit.warnings > 0) return `${audit.warnings} warning(s)`;
   if (audit.detail) return audit.detail;
+  if (isAuditUnavailable(audit)) return "unavailable";
   if (isAuditFailing(audit)) {
     const level = isAuditError(audit) ? "error" : "warning";
     return audit.badge ? `${level} (badge: ${audit.badge})` : level;
@@ -535,6 +589,7 @@ function formatTxtAuditDetail(audit) {
 }
 
 function resolveTxtStatusTag(audit) {
+  if (isAuditUnavailable(audit)) return "[N/A]  ";
   if (isAuditError(audit)) return "[ERROR]";
   if (isAuditFailing(audit)) return "[WARN] ";
   return "[OK]   ";

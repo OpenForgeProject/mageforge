@@ -260,11 +260,22 @@ export const auditMethods = {
   _announceExportStatus(message) {
     const statusEl = this._exportStatusEl;
     if (!statusEl) return;
+    if (this._announceRafId && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this._announceRafId);
+      this._announceRafId = null;
+    }
     statusEl.textContent = "";
     if (!message) return;
-    queueMicrotask(() => {
+
+    const commit = () => {
+      this._announceRafId = null;
       if (statusEl.isConnected) statusEl.textContent = message;
-    });
+    };
+    if (typeof requestAnimationFrame === "function") {
+      this._announceRafId = requestAnimationFrame(commit);
+    } else {
+      commit();
+    }
   },
 
   /**

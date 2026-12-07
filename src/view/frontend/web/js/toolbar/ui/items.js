@@ -106,6 +106,31 @@ function extractElementHint(el) {
   return text.length > 50 ? `${text.slice(0, 47)}...` : text;
 }
 
+function readItemIssueCounts(item) {
+  if (item.dataset.auditUnavailable === "1") {
+    return { errors: 0, warnings: 0 };
+  }
+
+  const errors = parseInt(item.dataset.findingErrors || "0", 10);
+  const warnings = parseInt(item.dataset.findingWarnings || "0", 10);
+  if (errors || warnings || item.dataset.explicitCounts === "1") {
+    return { errors, warnings };
+  }
+
+  const status = item.querySelector(".mageforge-toolbar-menu-status");
+  const rawText = status?.textContent?.trim() || "";
+  const count = /^\d+$/.test(rawText) ? parseInt(rawText, 10) : 0;
+  if (!count || !status) return { errors: 0, warnings: 0 };
+
+  if (status.classList.contains("mageforge-toolbar-menu-status--error")) {
+    return { errors: count, warnings: 0 };
+  }
+  if (status.classList.contains("mageforge-toolbar-menu-status--warning")) {
+    return { errors: 0, warnings: count };
+  }
+  return { errors: 0, warnings: 0 };
+}
+
 export const itemMethods = {
   /**
    * Create a single audit row: icon | label + status badge | toggle | findings list.
@@ -180,6 +205,40 @@ export const itemMethods = {
   },
 
   /**
+   * Explicitly record exact error and warning counts for an audit item when
+   * its visual status badge displays a non-issue total (e.g. total focusable
+   * elements or total JSON-LD blocks).
+   *
+   * @param {string} key
+   * @param {number} [errors=0]
+   * @param {number} [warnings=0]
+   */
+  setAuditIssueCounts(key, errors = 0, warnings = 0) {
+    const item = this.menu?.querySelector(`[data-audit-key="${key}"]`);
+    if (!item) return;
+    item.dataset.findingErrors = String(errors);
+    item.dataset.findingWarnings = String(warnings);
+    item.dataset.explicitCounts = "1";
+  },
+
+  /**
+   * Mark an audit item as unavailable in the current browser/environment so
+   * exports report it separately from passed and failing checks.
+   *
+   * @param {string}  key
+   * @param {boolean} [unavailable=true]
+   */
+  setAuditUnavailable(key, unavailable = true) {
+    const item = this.menu?.querySelector(`[data-audit-key="${key}"]`);
+    if (!item) return;
+    if (unavailable) {
+      item.dataset.auditUnavailable = "1";
+    } else {
+      delete item.dataset.auditUnavailable;
+    }
+  },
+
+  /**
    * Populate (or clear) the findings list beneath an audit item.
    * Each row scrolls to and briefly highlights the element on click.
    *
@@ -202,6 +261,9 @@ export const itemMethods = {
     });
     item.dataset.findingErrors = String(errorCount);
     item.dataset.findingWarnings = String(warningCount);
+    if (findings?.length) {
+      item.dataset.explicitCounts = "1";
+    }
 
     container.innerHTML = "";
     container.classList.remove("mageforge-findings-open");
@@ -333,6 +395,8 @@ export const itemMethods = {
         "mageforge-active--error",
         "mageforge-active--warning",
       );
+      delete item.dataset.explicitCounts;
+      delete item.dataset.auditUnavailable;
       const status = item.querySelector(".mageforge-toolbar-menu-status");
       if (status) {
         status.textContent = "";
@@ -366,26 +430,7 @@ export const itemMethods = {
     /** @type {Array<{label: string, count: number, severity: string, groupKey: string|null}>} */
     const rows = [];
     this.menu?.querySelectorAll("[data-audit-key]").forEach((item) => {
-      let errors = parseInt(item.dataset.findingErrors || "0", 10);
-      let warnings = parseInt(item.dataset.findingWarnings || "0", 10);
-
-      // Badge-only audits: fall back to the status badge (same logic as updateHomeSummary)
-      if (!errors && !warnings) {
-        const status = item.querySelector(".mageforge-toolbar-menu-status");
-        const count = parseInt(status?.textContent || "0", 10) || 0;
-        if (count > 0) {
-          if (
-            status.classList.contains("mageforge-toolbar-menu-status--error")
-          ) {
-            errors = count;
-          } else if (
-            status.classList.contains("mageforge-toolbar-menu-status--warning")
-          ) {
-            warnings = count;
-          }
-        }
-      }
-
+      const { errors, warnings } = readItemIssueCounts(item);
       if (!errors && !warnings) return;
       const label =
         item.querySelector(".mageforge-toolbar-menu-label")?.textContent ?? "";
@@ -465,27 +510,7 @@ export const itemMethods = {
     // Count actual findings (elements) per group
     const groupCounts = {};
     this.menu.querySelectorAll("[data-audit-key]").forEach((item) => {
-      let errors = parseInt(item.dataset.findingErrors || "0", 10);
-      let warnings = parseInt(item.dataset.findingWarnings || "0", 10);
-
-      // Badge-only audits (page-level checks) never call setAuditFindings, so
-      // findingErrors/findingWarnings stay at 0. Fall back to the status badge.
-      if (!errors && !warnings) {
-        const status = item.querySelector(".mageforge-toolbar-menu-status");
-        const count = parseInt(status?.textContent || "0", 10) || 0;
-        if (count > 0) {
-          if (
-            status.classList.contains("mageforge-toolbar-menu-status--error")
-          ) {
-            errors = count;
-          } else if (
-            status.classList.contains("mageforge-toolbar-menu-status--warning")
-          ) {
-            warnings = count;
-          }
-        }
-      }
-
+      const { errors, warnings } = readItemIssueCounts(item);
       if (!errors && !warnings) return;
 
       const groupKey = item.dataset.groupKey;
