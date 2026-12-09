@@ -6,6 +6,20 @@ All notable changes to this project will be documented in this file.
 
 ## Latest Release
 
+## [0.33.0](https://github.com/OpenForgeProject/mageforge/compare/0.32.0...0.33.0) (2026-12-09)
+
+
+### Added
+
+* **cli:** add unified --format=json output to commands ([#314](https://github.com/OpenForgeProject/mageforge/issues/314)) ([ad2eab6](https://github.com/OpenForgeProject/mageforge/commit/ad2eab6a35aeba84718f7b261d3acd5b9af4be7a)), closes [#307](https://github.com/OpenForgeProject/mageforge/issues/307)
+* **toolbar:** add AI-optimised clipboard export for audit findings ([#318](https://github.com/OpenForgeProject/mageforge/issues/318)) ([ff7a7cc](https://github.com/OpenForgeProject/mageforge/commit/ff7a7cccb551b51a161a1e17228b9c21a2a07eda))
+* **toolbar:** add interactive TTFB and LCP waterfall chart to profiler ([#316](https://github.com/OpenForgeProject/mageforge/issues/316)) ([44ffc70](https://github.com/OpenForgeProject/mageforge/commit/44ffc70d90c02bb228f0946cc34f8104b97a6cc3))
+
+
+### Maintenance
+
+* bump peter-evans/create-pull-request ([#317](https://github.com/OpenForgeProject/mageforge/issues/317)) ([3e80ea4](https://github.com/OpenForgeProject/mageforge/commit/3e80ea4785d6922c411d4cab4f12e565c9c7d4a7))
+
 ## [0.32.0](https://github.com/OpenForgeProject/mageforge/compare/0.31.1...0.32.0) (2026-12-01)
 
 
