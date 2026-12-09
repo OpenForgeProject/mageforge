@@ -8,6 +8,129 @@
 import { getReadableSelector } from "../audits/highlight.js";
 import { GROUP_ICONS } from "./constants.js";
 
+/**
+ * WeakMap associating rendered `.mageforge-audit-finding` DOM rows with
+ * rich element & Magento block metadata for AI/report exports.
+ *
+ * @type {WeakMap<Element, { selector: string, severity: string, hint: string, blockMeta: object|null }>}
+ */
+export const findingMetaMap = new WeakMap();
+
+const TEXT_HINT_TAGS = new Set([
+  "button",
+  "a",
+  "label",
+  "summary",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+]);
+
+function findRootPageBuilderEl(el) {
+  let current = el;
+  let rootPb = null;
+  while (current && current !== document.body) {
+    if (current.hasAttribute?.("data-content-type")) rootPb = current;
+    current = current.parentElement;
+  }
+  return rootPb;
+}
+
+function findNearestSiblingBlockEl(rootEl) {
+  for (const prop of ["previousElementSibling", "nextElementSibling"]) {
+    let sib = rootEl[prop];
+    while (sib) {
+      if (sib.hasAttribute("data-mageforge-block")) return sib;
+      sib = sib[prop];
+    }
+  }
+  return null;
+}
+
+function resolveElementBlockMeta(el) {
+  if (!el?.closest) return null;
+  const direct = el.closest("[data-mageforge-block]");
+  const blockEl =
+    direct ??
+    (() => {
+      const rootPb = findRootPageBuilderEl(el);
+      return rootPb ? findNearestSiblingBlockEl(rootPb) : null;
+    })();
+  const raw = blockEl?.getAttribute("data-mageforge-block");
+  if (!raw) return null;
+
+  try {
+    const parsed = JSON.parse(raw);
+    return {
+      template: parsed.template || "",
+      block: parsed.block || "",
+      alias: parsed.alias || "",
+      module: parsed.module || "",
+      override:
+        parsed.override === "1" ||
+        Boolean(parsed.template?.startsWith("app/design/")),
+      cmsBlockId: parsed.cmsBlockId || "",
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function resolveMediaOrMetaHint(el, tag) {
+  if (tag === "script" || tag === "img") return el.getAttribute("src") || "";
+  if (tag === "link") return el.getAttribute("href") || "";
+  if (tag === "meta") {
+    return el.getAttribute("name") || el.getAttribute("property") || "";
+  }
+  return null;
+}
+
+function extractElementHint(el) {
+  if (!el?.tagName) return "";
+  const tag = el.tagName.toLowerCase();
+  const mediaHint = resolveMediaOrMetaHint(el, tag);
+  if (mediaHint !== null) return mediaHint;
+
+  const attrHint =
+    el.getAttribute("aria-label") ||
+    el.getAttribute("title") ||
+    el.getAttribute("name") ||
+    (tag === "a" ? el.getAttribute("href") : "");
+  if (attrHint && attrHint !== "#") return attrHint.trim();
+
+  if (!TEXT_HINT_TAGS.has(tag)) return "";
+  const text = (el.textContent || "").replace(/\s+/g, " ").trim();
+  return text.length > 50 ? `${text.slice(0, 47)}...` : text;
+}
+
+function readItemIssueCounts(item) {
+  if (item.dataset.auditUnavailable === "1") {
+    return { errors: 0, warnings: 0 };
+  }
+
+  const errors = parseInt(item.dataset.findingErrors || "0", 10);
+  const warnings = parseInt(item.dataset.findingWarnings || "0", 10);
+  if (errors || warnings || item.dataset.explicitCounts === "1") {
+    return { errors, warnings };
+  }
+
+  const status = item.querySelector(".mageforge-toolbar-menu-status");
+  const rawText = status?.textContent?.trim() || "";
+  const count = /^\d+$/.test(rawText) ? parseInt(rawText, 10) : 0;
+  if (!count || !status) return { errors: 0, warnings: 0 };
+
+  if (status.classList.contains("mageforge-toolbar-menu-status--error")) {
+    return { errors: count, warnings: 0 };
+  }
+  if (status.classList.contains("mageforge-toolbar-menu-status--warning")) {
+    return { errors: 0, warnings: count };
+  }
+  return { errors: 0, warnings: 0 };
+}
+
 export const itemMethods = {
   /**
    * Create a single audit row: icon | label + status badge | toggle | findings list.
@@ -82,6 +205,40 @@ export const itemMethods = {
   },
 
   /**
+   * Explicitly record exact error and warning counts for an audit item when
+   * its visual status badge displays a non-issue total (e.g. total focusable
+   * elements or total JSON-LD blocks).
+   *
+   * @param {string} key
+   * @param {number} [errors=0]
+   * @param {number} [warnings=0]
+   */
+  setAuditIssueCounts(key, errors = 0, warnings = 0) {
+    const item = this.menu?.querySelector(`[data-audit-key="${key}"]`);
+    if (!item) return;
+    item.dataset.findingErrors = String(errors);
+    item.dataset.findingWarnings = String(warnings);
+    item.dataset.explicitCounts = "1";
+  },
+
+  /**
+   * Mark an audit item as unavailable in the current browser/environment so
+   * exports report it separately from passed and failing checks.
+   *
+   * @param {string}  key
+   * @param {boolean} [unavailable=true]
+   */
+  setAuditUnavailable(key, unavailable = true) {
+    const item = this.menu?.querySelector(`[data-audit-key="${key}"]`);
+    if (!item) return;
+    if (unavailable) {
+      item.dataset.auditUnavailable = "1";
+    } else {
+      delete item.dataset.auditUnavailable;
+    }
+  },
+
+  /**
    * Populate (or clear) the findings list beneath an audit item.
    * Each row scrolls to and briefly highlights the element on click.
    *
@@ -104,6 +261,9 @@ export const itemMethods = {
     });
     item.dataset.findingErrors = String(errorCount);
     item.dataset.findingWarnings = String(warningCount);
+    if (findings?.length) {
+      item.dataset.explicitCounts = "1";
+    }
 
     container.innerHTML = "";
     container.classList.remove("mageforge-findings-open");
@@ -192,6 +352,13 @@ export const itemMethods = {
         row.appendChild(selectorEl);
         row.appendChild(actionsWrap);
 
+        findingMetaMap.set(row, {
+          selector: selectorStr,
+          severity,
+          hint: extractElementHint(el),
+          blockMeta: resolveElementBlockMeta(el),
+        });
+
         row.addEventListener("click", (e) => {
           e.stopPropagation();
           el.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -228,6 +395,8 @@ export const itemMethods = {
         "mageforge-active--error",
         "mageforge-active--warning",
       );
+      delete item.dataset.explicitCounts;
+      delete item.dataset.auditUnavailable;
       const status = item.querySelector(".mageforge-toolbar-menu-status");
       if (status) {
         status.textContent = "";
@@ -261,26 +430,7 @@ export const itemMethods = {
     /** @type {Array<{label: string, count: number, severity: string, groupKey: string|null}>} */
     const rows = [];
     this.menu?.querySelectorAll("[data-audit-key]").forEach((item) => {
-      let errors = parseInt(item.dataset.findingErrors || "0", 10);
-      let warnings = parseInt(item.dataset.findingWarnings || "0", 10);
-
-      // Badge-only audits: fall back to the status badge (same logic as updateHomeSummary)
-      if (!errors && !warnings) {
-        const status = item.querySelector(".mageforge-toolbar-menu-status");
-        const count = parseInt(status?.textContent || "0", 10) || 0;
-        if (count > 0) {
-          if (
-            status.classList.contains("mageforge-toolbar-menu-status--error")
-          ) {
-            errors = count;
-          } else if (
-            status.classList.contains("mageforge-toolbar-menu-status--warning")
-          ) {
-            warnings = count;
-          }
-        }
-      }
-
+      const { errors, warnings } = readItemIssueCounts(item);
       if (!errors && !warnings) return;
       const label =
         item.querySelector(".mageforge-toolbar-menu-label")?.textContent ?? "";
@@ -360,27 +510,7 @@ export const itemMethods = {
     // Count actual findings (elements) per group
     const groupCounts = {};
     this.menu.querySelectorAll("[data-audit-key]").forEach((item) => {
-      let errors = parseInt(item.dataset.findingErrors || "0", 10);
-      let warnings = parseInt(item.dataset.findingWarnings || "0", 10);
-
-      // Badge-only audits (page-level checks) never call setAuditFindings, so
-      // findingErrors/findingWarnings stay at 0. Fall back to the status badge.
-      if (!errors && !warnings) {
-        const status = item.querySelector(".mageforge-toolbar-menu-status");
-        const count = parseInt(status?.textContent || "0", 10) || 0;
-        if (count > 0) {
-          if (
-            status.classList.contains("mageforge-toolbar-menu-status--error")
-          ) {
-            errors = count;
-          } else if (
-            status.classList.contains("mageforge-toolbar-menu-status--warning")
-          ) {
-            warnings = count;
-          }
-        }
-      }
-
+      const { errors, warnings } = readItemIssueCounts(item);
       if (!errors && !warnings) return;
 
       const groupKey = item.dataset.groupKey;
@@ -433,14 +563,14 @@ export const itemMethods = {
   },
 
   /**
-   * Enable or disable the Export JSON button based on whether any audits
-   * are currently active.
+   * Enable or disable the footer Copy & Export buttons based on whether any
+   * audits are currently active.
    */
   updateExportButton() {
     if (!this._exportBtnRow) return;
     const hasActive = this.activeAudits.size > 0;
     this._exportBtnRow
-      .querySelectorAll("[data-export-format]")
+      .querySelectorAll("[data-export-format], [data-export-action]")
       .forEach((btn) => {
         btn.disabled = !hasActive;
         btn.classList.toggle("mageforge-export-btn--disabled", !hasActive);

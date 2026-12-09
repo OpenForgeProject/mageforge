@@ -116,6 +116,14 @@ export const controls = {
       this._outsideClickHandler = null;
     }
     this._releaseFocusTrap();
+    if (this._copyFeedbackTimer) {
+      clearTimeout(this._copyFeedbackTimer);
+      this._copyFeedbackTimer = null;
+    }
+    if (this._announceRafId && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this._announceRafId);
+      this._announceRafId = null;
+    }
     if (this.container?.parentNode) {
       this.container.parentNode.removeChild(this.container);
     }
@@ -126,6 +134,7 @@ export const controls = {
     this.runAllButton = null;
     this.resetButton = null;
     this._exportBtnRow = null;
+    this._exportStatusEl = null;
     this._themeToggleGroup = null;
     this._dockModeBtn = null;
     this._dockScorePillEl = null;

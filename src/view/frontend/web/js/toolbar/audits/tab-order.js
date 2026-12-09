@@ -233,6 +233,7 @@ export default {
       removeSharedCallback(repositionOverlay);
       overlayState = null;
       document.getElementById(OVERLAY_ID)?.remove();
+      context.setAuditDescription?.("tab-order", this.description);
       return;
     }
 
@@ -244,12 +245,17 @@ export default {
       .filter(isVisible);
 
     if (allFocusable.length === 0) {
+      context.setAuditIssueCounts?.("tab-order", 1, 0);
       context.setAuditCounterBadge("tab-order", "0", "error");
+      context.setAuditDescription?.(
+        "tab-order",
+        "No focusable elements found on this page.",
+      );
       return;
     }
 
     const sorted = sortByTabOrder(allFocusable);
-    const hasNegative = sorted.some((el) => getTabIndex(el) > 0);
+    const positiveCount = sorted.filter((el) => getTabIndex(el) > 0).length;
 
     renderOverlay(sorted);
 
@@ -257,7 +263,14 @@ export default {
     // positions are updated on scroll/resize without rebuilding the DOM.
     addSharedCallback(repositionOverlay);
 
-    const type = hasNegative ? "error" : "success";
+    const type = positiveCount > 0 ? "error" : "success";
+    context.setAuditIssueCounts?.("tab-order", positiveCount, 0);
     context.setAuditCounterBadge("tab-order", `${sorted.length}`, type);
+    context.setAuditDescription?.(
+      "tab-order",
+      positiveCount > 0
+        ? `${positiveCount} element${positiveCount !== 1 ? "s" : ""} with positive tabindex ${positiveCount === 1 ? "disrupts" : "disrupt"} natural tab order`
+        : this.description,
+    );
   },
 };

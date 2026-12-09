@@ -5,6 +5,7 @@
 import {
   createLogoSvg,
   generateId,
+  detectMagentoPageType,
   ICON_HOME,
   ICON_INSPECTOR,
   ICON_BLOCKS,
@@ -14,6 +15,7 @@ import {
   ICON_CLOSE,
   ICON_DOCK_SIDEBAR,
   ICON_CHECK_CIRCLE,
+  ICON_COPY,
   ICON_RESET,
   ICON_GAUGE,
   ICON_THEME_DARK,
@@ -23,24 +25,6 @@ import {
   GAUGE_ARC_LENGTH,
   SCORE_RING_CIRCUMFERENCE,
 } from "./constants.js";
-
-/**
- * Detect concise Magento page type from body classes.
- *
- * @returns {string}
- */
-function detectMagentoPageType() {
-  const classes = document.body?.className || "";
-  if (classes.includes("catalog-product-view")) return "Product";
-  if (classes.includes("catalog-category-view")) return "Category";
-  if (classes.includes("checkout-index-index")) return "Checkout";
-  if (classes.includes("checkout-cart-index")) return "Cart";
-  if (classes.includes("catalogsearch-result-index")) return "Search";
-  if (classes.includes("cms-index-index")) return "Homepage";
-  if (classes.includes("cms-page-view")) return "CMS Page";
-  if (classes.includes("customer-account")) return "Account";
-  return "Storefront";
-}
 
 export const buildMethods = {
   /**
@@ -1101,7 +1085,7 @@ export const buildMethods = {
   },
 
   /**
-   * Footer row: Attribution + Segmented Export controls (JSON / MD / TXT).
+   * Footer row: Attribution + Segmented Export controls (Copy / JSON / MD / TXT).
    *
    * @returns {HTMLDivElement}
    */
@@ -1126,6 +1110,30 @@ export const buildMethods = {
     exportLabel.className = "mageforge-footer-toolbar-label";
     exportLabel.textContent = "Export";
     this._exportBtnRow.appendChild(exportLabel);
+
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className =
+      "mageforge-segmented-btn mageforge-export-copy-btn mageforge-export-btn--disabled";
+    copyBtn.dataset.exportAction = "copy";
+    copyBtn.disabled = true;
+    copyBtn.setAttribute(
+      "aria-label",
+      "Copy AI-optimised Markdown report to clipboard",
+    );
+    copyBtn.title = "Copy AI-optimised Markdown report to clipboard";
+    copyBtn.innerHTML = `${ICON_COPY}<span>Copy</span>`;
+    copyBtn.onclick = (e) => {
+      e.stopPropagation();
+      this.copyFindingsToClipboard(copyBtn);
+    };
+    this._exportBtnRow.appendChild(copyBtn);
+
+    const sep = document.createElement("span");
+    sep.className = "mageforge-segmented-sep";
+    sep.setAttribute("aria-hidden", "true");
+    this._exportBtnRow.appendChild(sep);
+
     [
       ["json", "JSON"],
       ["md", "MD"],
@@ -1146,6 +1154,13 @@ export const buildMethods = {
       this._exportBtnRow.appendChild(btn);
     });
     footerRow.appendChild(this._exportBtnRow);
+
+    this._exportStatusEl = document.createElement("span");
+    this._exportStatusEl.className = "mageforge-sr-only";
+    this._exportStatusEl.setAttribute("role", "status");
+    this._exportStatusEl.setAttribute("aria-live", "polite");
+    this._exportStatusEl.setAttribute("aria-atomic", "true");
+    footerRow.appendChild(this._exportStatusEl);
 
     footer.appendChild(footerRow);
     this._updateResetAllButton();
