@@ -9,17 +9,18 @@
  */
 
 .mageforge-toolbar-menu {
+  --mageforge-menu-radius: var(--mageforge-radius-xl);
   position: absolute;
   bottom: calc(100% + 10px);
   left: 0;
   background: var(--mageforge-surface-panel);
   border: 1px solid var(--mageforge-border-glass);
-  border-radius: var(--mageforge-radius-xl);
+  border-radius: var(--mageforge-menu-radius);
   box-shadow: var(--mageforge-shadow-panel);
   padding: 0;
-  width: min(740px, calc(100vw - 32px));
-  height: min(640px, calc(100dvh - 84px));
-  overflow: hidden;
+  width: min(var(--mageforge-panel-width, 740px), calc(100vw - 32px));
+  height: min(var(--mageforge-panel-height, 640px), calc(100dvh - 84px));
+  overflow: visible;
   font-family: var(--mageforge-font-family);
   color: var(--mageforge-text-primary);
   display: none;
@@ -56,6 +57,9 @@
   gap: 10px;
   padding: 9px 12px;
   border-bottom: 1px solid var(--mageforge-border-color);
+  border-top-left-radius: calc(var(--mageforge-menu-radius) - 1px);
+  border-top-right-radius: calc(var(--mageforge-menu-radius) - 1px);
+  overflow: hidden;
   flex-shrink: 0;
   background: var(--mageforge-surface-sidebar);
 }
@@ -65,6 +69,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+  overflow: hidden;
 }
 
 .mageforge-toolbar-menu-logo svg {

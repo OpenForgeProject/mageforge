@@ -59,7 +59,7 @@
   right: 12px;
   bottom: 60px;
   left: auto;
-  width: min(620px, calc(100vw - 24px));
+  width: min(var(--mageforge-docked-width, 620px), calc(100vw - 24px));
   min-width: 0;
   height: auto;
   max-height: none;

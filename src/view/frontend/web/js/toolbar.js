@@ -47,6 +47,15 @@ function _createMageforgeToolbar() {
     /** @type {boolean} Whether dock text labels are shown */
     showLabels: true,
 
+    /** @type {{ width: number|null, height: number|null, dockedWidth: number|null }} */
+    panelSize: { width: null, height: null, dockedWidth: null },
+
+    /** @type {boolean} Whether an edge/corner resize drag is active */
+    _isResizing: false,
+
+    /** @type {number} Timestamp guarding outside-click dismissal right after resize */
+    _suppressOutsideClickUntil: 0,
+
     /** @type {boolean} Synced inspector states */
     _inspectorActive: false,
     _inspectorPinned: false,
@@ -68,6 +77,7 @@ function _createMageforgeToolbar() {
 
     init() {
       this.createToolbar();
+      this.initPanelSize();
       this.initProfilerSubscription();
       this.setTheme(this._resolveInitialTheme());
       this.setPanelMode(this._resolveInitialPanelMode());

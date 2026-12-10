@@ -46,6 +46,12 @@ export const buildMethods = {
 
     this._outsideClickHandler = (e) => {
       if (
+        this._isResizing ||
+        Date.now() < (this._suppressOutsideClickUntil || 0)
+      ) {
+        return;
+      }
+      if (
         this.menuOpen &&
         this.panelMode !== "docked" &&
         !this._inspectorActive &&
@@ -170,6 +176,7 @@ export const buildMethods = {
     menu.appendChild(this._buildMenuHeader());
     menu.appendChild(this._buildTabLayout());
     menu.appendChild(this._buildMenuFooter());
+    this._attachResizeHandles(menu);
     return menu;
   },
 
