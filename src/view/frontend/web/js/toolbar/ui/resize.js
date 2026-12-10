@@ -20,6 +20,8 @@ const MIN_FLOATING_HEIGHT = 360;
 const MIN_DOCKED_WIDTH = 440;
 const MAX_STORED_DIMENSION = 4096;
 const VIEWPORT_MARGIN = 16;
+const FLOATING_WIDTH_MARGIN = 32;
+const FLOATING_HEIGHT_MARGIN = 84;
 const DOCKED_MARGIN = 24;
 const MOBILE_BREAKPOINT = 680;
 const KEY_STEP = 16;
@@ -86,15 +88,17 @@ function computeMaxBounds(rect, dir, isDocked) {
       maxHeight: rect.height,
     };
   }
-  const maxWidth = dir.includes("e")
+  const edgeMaxW = dir.includes("e")
     ? window.innerWidth - rect.left - VIEWPORT_MARGIN
     : rect.right - VIEWPORT_MARGIN;
-  const maxHeight = dir.includes("s")
+  const edgeMaxH = dir.includes("s")
     ? window.innerHeight - rect.top - VIEWPORT_MARGIN
     : rect.bottom - VIEWPORT_MARGIN;
+  const cssMaxW = window.innerWidth - FLOATING_WIDTH_MARGIN;
+  const cssMaxH = window.innerHeight - FLOATING_HEIGHT_MARGIN;
   return {
-    maxWidth: Math.max(MIN_FLOATING_WIDTH, maxWidth),
-    maxHeight: Math.max(MIN_FLOATING_HEIGHT, maxHeight),
+    maxWidth: Math.max(MIN_FLOATING_WIDTH, Math.min(edgeMaxW, cssMaxW)),
+    maxHeight: Math.max(MIN_FLOATING_HEIGHT, Math.min(edgeMaxH, cssMaxH)),
   };
 }
 
@@ -141,20 +145,37 @@ function setAriaRange(handle, min, max, now) {
   handle.setAttribute("aria-valuenow", String(Math.round(now)));
 }
 
-function updateSeparatorAriaValues(handle, dir, isDocked, size) {
+function computeEffectiveHorizontalBounds(rect, isDocked, size) {
+  const margin = isDocked ? DOCKED_MARGIN : FLOATING_WIDTH_MARGIN;
+  const minConst = isDocked ? MIN_DOCKED_WIDTH : MIN_FLOATING_WIDTH;
+  const fallback = isDocked ? DEFAULT_DOCKED_WIDTH : DEFAULT_FLOATING_WIDTH;
+  const saved = isDocked ? size?.dockedWidth : size?.width;
+  const max = Math.max(0, Math.round(window.innerWidth - margin));
+  const min = Math.min(minConst, max);
+  const rawNow = rect && rect.width > 0 ? rect.width : (saved ?? fallback);
+  return { min, max, now: clampDimension(rawNow, min, max) };
+}
+
+function computeEffectiveVerticalBounds(rect, size) {
+  const max = Math.max(
+    0,
+    Math.round(window.innerHeight - FLOATING_HEIGHT_MARGIN),
+  );
+  const min = Math.min(MIN_FLOATING_HEIGHT, max);
+  const rawNow =
+    rect && rect.height > 0
+      ? rect.height
+      : (size?.height ?? DEFAULT_FLOATING_HEIGHT);
+  return { min, max, now: clampDimension(rawNow, min, max) };
+}
+
+function updateSeparatorAriaValues(handle, dir, isDocked, size, rect) {
   if (dir.length !== 1) return;
-  if (dir === "n" || dir === "s") {
-    const currentH = size?.height ?? DEFAULT_FLOATING_HEIGHT;
-    const maxH = Math.max(MIN_FLOATING_HEIGHT, window.innerHeight - 84);
-    setAriaRange(handle, MIN_FLOATING_HEIGHT, maxH, currentH);
-    return;
-  }
-  const min = isDocked ? MIN_DOCKED_WIDTH : MIN_FLOATING_WIDTH;
-  const current = isDocked
-    ? (size?.dockedWidth ?? DEFAULT_DOCKED_WIDTH)
-    : (size?.width ?? DEFAULT_FLOATING_WIDTH);
-  const margin = isDocked ? DOCKED_MARGIN : VIEWPORT_MARGIN * 2;
-  setAriaRange(handle, min, Math.max(min, window.innerWidth - margin), current);
+  const bounds =
+    dir === "n" || dir === "s"
+      ? computeEffectiveVerticalBounds(rect, size)
+      : computeEffectiveHorizontalBounds(rect, isDocked, size);
+  setAriaRange(handle, bounds.min, bounds.max, bounds.now);
 }
 
 function isResetKey(key) {
@@ -171,10 +192,17 @@ function resolveKeyboardDelta(key, step) {
   return deltas[key] || null;
 }
 
-function isAxisSupported(dir, isDocked, dx, dy) {
-  if (dx !== 0) return dir.includes("e") || dir.includes("w");
-  if (dy !== 0) return !isDocked && (dir.includes("n") || dir.includes("s"));
-  return false;
+function resolveActiveKeyDir(dir, isDocked, dx, dy) {
+  if (dx !== 0) {
+    if (dir.includes("e")) return "e";
+    if (dir.includes("w")) return "w";
+    return "";
+  }
+  if (dy !== 0 && !isDocked) {
+    if (dir.includes("n")) return "n";
+    if (dir.includes("s")) return "s";
+  }
+  return "";
 }
 
 function resolveResetScope(dir, isDocked) {
@@ -239,9 +267,24 @@ export const resizeMethods = {
    * Load persisted panel dimensions from localStorage and apply CSS variables.
    */
   initPanelSize() {
+    this._destroyPanelSize();
     this.panelSize = loadStoredPanelSize();
     this._applyPanelSizeStyles();
     this._syncResetSizeControls();
+    this._viewportResizeHandler = () => this._syncResizeHandleAria();
+    window.addEventListener("resize", this._viewportResizeHandler, {
+      passive: true,
+    });
+  },
+
+  /**
+   * Remove viewport resize listener used to keep handle ARIA bounds synced.
+   */
+  _destroyPanelSize() {
+    if (this._viewportResizeHandler) {
+      window.removeEventListener("resize", this._viewportResizeHandler);
+      this._viewportResizeHandler = null;
+    }
   },
 
   /**
@@ -422,16 +465,19 @@ export const resizeMethods = {
 
     const step = e.shiftKey ? KEY_FAST_STEP : KEY_STEP;
     const delta = resolveKeyboardDelta(e.key, step);
-    if (!delta || !isAxisSupported(dir, isDocked, delta[0], delta[1])) return;
+    if (!delta) return;
+
+    const activeDir = resolveActiveKeyDir(dir, isDocked, delta[0], delta[1]);
+    if (!activeDir) return;
 
     e.preventDefault();
     e.stopPropagation();
 
     const rect = this.menu.getBoundingClientRect();
-    const { maxWidth, maxHeight } = computeMaxBounds(rect, dir, isDocked);
+    const { maxWidth, maxHeight } = computeMaxBounds(rect, activeDir, isDocked);
     this._applySessionDeltas(
       {
-        dir,
+        dir: activeDir,
         isDocked,
         startWidth: rect.width,
         startHeight: rect.height,
@@ -522,7 +568,6 @@ export const resizeMethods = {
    * Keep the Settings Panel Size description, Reset button, and handle ARIA synced.
    */
   _syncResetSizeControls() {
-    const isDocked = this.panelMode === "docked";
     if (this._settingsSizeDescEl) {
       this._settingsSizeDescEl.textContent = formatPanelSizeSummary(
         this.panelMode || "floating",
@@ -534,15 +579,25 @@ export const resizeMethods = {
       this._resetSizeBtn.disabled = !hasCustom;
       this._resetSizeBtn.setAttribute("aria-disabled", String(!hasCustom));
     }
-    if (Array.isArray(this._resizeHandles)) {
-      this._resizeHandles.forEach((handle) => {
-        updateSeparatorAriaValues(
-          handle,
-          handle.dataset.resizeDir || "",
-          isDocked,
-          this.panelSize,
-        );
-      });
-    }
+    this._syncResizeHandleAria();
+  },
+
+  /**
+   * Refresh separator ARIA min/max/now from effective viewport-clamped bounds
+   * without mutating persisted user preferences.
+   */
+  _syncResizeHandleAria() {
+    if (!Array.isArray(this._resizeHandles)) return;
+    const isDocked = this.panelMode === "docked";
+    const rect = this.menuOpen ? this.menu?.getBoundingClientRect() : null;
+    this._resizeHandles.forEach((handle) => {
+      updateSeparatorAriaValues(
+        handle,
+        handle.dataset.resizeDir || "",
+        isDocked,
+        this.panelSize,
+        rect,
+      );
+    });
   },
 };

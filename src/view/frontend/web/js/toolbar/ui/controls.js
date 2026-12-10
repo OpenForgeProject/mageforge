@@ -113,6 +113,7 @@ export const controls = {
 
   destroyToolbar() {
     this._finishResize?.(false);
+    this._destroyPanelSize?.();
     if (this._outsideClickHandler) {
       document.removeEventListener("click", this._outsideClickHandler);
       this._outsideClickHandler = null;
@@ -266,6 +267,7 @@ export const controls = {
       this.container.setAttribute("data-position", position);
     }
     this._syncSegmentedGroup("[data-setting-position]", position);
+    this._syncResizeHandleAria?.();
   },
 
   /**
