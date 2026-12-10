@@ -22,8 +22,21 @@ const MAX_STORED_DIMENSION = 4096;
 const VIEWPORT_MARGIN = 16;
 const DOCKED_MARGIN = 24;
 const MOBILE_BREAKPOINT = 680;
+const KEY_STEP = 16;
+const KEY_FAST_STEP = 64;
 
 const RESIZE_DIRECTIONS = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
+
+const HANDLE_LABELS = {
+  n: "Resize panel height",
+  s: "Resize panel height",
+  e: "Resize panel width",
+  w: "Resize panel width",
+  ne: "Resize panel width and height",
+  nw: "Resize panel width and height",
+  se: "Resize panel width and height",
+  sw: "Resize panel width and height",
+};
 
 function clampDimension(value, min, max) {
   const safeMax = Math.max(min, max);
@@ -104,21 +117,95 @@ function applyVerticalDelta(session, deltaY) {
   return clampDimension(rawHeight, MIN_FLOATING_HEIGHT, maxHeight);
 }
 
-function formatPanelSizeSummary(panelMode, size) {
-  if (panelMode === "docked") {
-    const w = size?.dockedWidth;
-    return w !== null && w !== undefined
-      ? `Right Drawer: ${w} px wide (drag left edge or double-click to reset)`
-      : `Default (${DEFAULT_DOCKED_WIDTH} px) · Drag left edge to resize`;
+function configureHandleA11y(handle, dir) {
+  handle.tabIndex = 0;
+  handle.setAttribute("aria-label", HANDLE_LABELS[dir] || "Resize panel");
+  handle.title =
+    "Drag or use arrow keys to resize · Double-click or Home to reset";
+
+  if (dir.length === 1) {
+    handle.setAttribute("role", "separator");
+    handle.setAttribute(
+      "aria-orientation",
+      dir === "e" || dir === "w" ? "vertical" : "horizontal",
+    );
+  } else {
+    handle.setAttribute("role", "button");
+    handle.setAttribute("aria-roledescription", "2D resize handle");
   }
+}
+
+function setAriaRange(handle, min, max, now) {
+  handle.setAttribute("aria-valuemin", String(min));
+  handle.setAttribute("aria-valuemax", String(Math.round(max)));
+  handle.setAttribute("aria-valuenow", String(Math.round(now)));
+}
+
+function updateSeparatorAriaValues(handle, dir, isDocked, size) {
+  if (dir.length !== 1) return;
+  if (dir === "n" || dir === "s") {
+    const currentH = size?.height ?? DEFAULT_FLOATING_HEIGHT;
+    const maxH = Math.max(MIN_FLOATING_HEIGHT, window.innerHeight - 84);
+    setAriaRange(handle, MIN_FLOATING_HEIGHT, maxH, currentH);
+    return;
+  }
+  const min = isDocked ? MIN_DOCKED_WIDTH : MIN_FLOATING_WIDTH;
+  const current = isDocked
+    ? (size?.dockedWidth ?? DEFAULT_DOCKED_WIDTH)
+    : (size?.width ?? DEFAULT_FLOATING_WIDTH);
+  const margin = isDocked ? DOCKED_MARGIN : VIEWPORT_MARGIN * 2;
+  setAriaRange(handle, min, Math.max(min, window.innerWidth - margin), current);
+}
+
+function isResetKey(key) {
+  return key === "Home" || key === "Enter" || key === " ";
+}
+
+function resolveKeyboardDelta(key, step) {
+  const deltas = {
+    ArrowRight: [step, 0],
+    ArrowLeft: [-step, 0],
+    ArrowDown: [0, step],
+    ArrowUp: [0, -step],
+  };
+  return deltas[key] || null;
+}
+
+function isAxisSupported(dir, isDocked, dx, dy) {
+  if (dx !== 0) return dir.includes("e") || dir.includes("w");
+  if (dy !== 0) return !isDocked && (dir.includes("n") || dir.includes("s"));
+  return false;
+}
+
+function resolveResetScope(dir, isDocked) {
+  if (isDocked) return "docked";
+  if (dir === "e" || dir === "w") return "width";
+  if (dir === "n" || dir === "s") return "height";
+  return "both";
+}
+
+function formatDockedSizeSummary(size) {
+  const w = size?.dockedWidth;
+  return w !== null && w !== undefined
+    ? `Right Drawer: ${w} px wide (drag or arrow keys on left edge · Home to reset)`
+    : `Default (${DEFAULT_DOCKED_WIDTH} px) · Drag or use arrow keys on left edge`;
+}
+
+function formatFloatingSizeSummary(size) {
   const w = size?.width ?? DEFAULT_FLOATING_WIDTH;
   const h = size?.height ?? DEFAULT_FLOATING_HEIGHT;
   const isCustom =
     (size?.width !== null && size?.width !== undefined) ||
     (size?.height !== null && size?.height !== undefined);
   return isCustom
-    ? `Floating: ${w} × ${h} px (drag edges/corner or double-click to reset)`
-    : `Default (${DEFAULT_FLOATING_WIDTH} × ${DEFAULT_FLOATING_HEIGHT} px) · Drag outer edges or corner to resize`;
+    ? `Floating: ${w} × ${h} px (drag or arrow keys on edges · Home to reset)`
+    : `Default (${DEFAULT_FLOATING_WIDTH} × ${DEFAULT_FLOATING_HEIGHT} px) · Drag or use arrow keys on edges`;
+}
+
+function formatPanelSizeSummary(panelMode, size) {
+  return panelMode === "docked"
+    ? formatDockedSizeSummary(size)
+    : formatFloatingSizeSummary(size);
 }
 
 export const resizeMethods = {
@@ -128,19 +215,23 @@ export const resizeMethods = {
    * @param {HTMLDivElement} menu
    */
   _attachResizeHandles(menu) {
+    this._resizeHandles = [];
     RESIZE_DIRECTIONS.forEach((dir) => {
       const handle = document.createElement("div");
       handle.className = `mageforge-resize-handle mageforge-resize-handle--${dir}`;
       handle.dataset.resizeDir = dir;
-      handle.setAttribute("aria-hidden", "true");
-      handle.title = "Drag to resize · Double-click to reset";
+      configureHandleA11y(handle, dir);
       handle.addEventListener("pointerdown", (e) =>
         this._handleResizePointerDown(e, dir, handle),
       );
       handle.addEventListener("dblclick", (e) =>
         this._handleResizeDoubleClick(e, dir),
       );
+      handle.addEventListener("keydown", (e) =>
+        this._handleResizeKeyDown(e, dir),
+      );
       menu.appendChild(handle);
+      this._resizeHandles.push(handle);
     });
   },
 
@@ -285,16 +376,13 @@ export const resizeMethods = {
     } catch (_) {}
   },
 
-  _handleResizePointerMove(e) {
-    const session = this._resizeSession;
-    if (!session) return;
-
+  _applySessionDeltas(session, deltaX, deltaY) {
     if (!this.panelSize) {
       this.panelSize = { width: null, height: null, dockedWidth: null };
     }
 
-    const nextWidth = applyHorizontalDelta(session, e.clientX - session.startX);
-    const nextHeight = applyVerticalDelta(session, e.clientY - session.startY);
+    const nextWidth = applyHorizontalDelta(session, deltaX);
+    const nextHeight = applyVerticalDelta(session, deltaY);
 
     if (nextWidth !== null) {
       if (session.isDocked) {
@@ -309,6 +397,51 @@ export const resizeMethods = {
 
     this._applyPanelSizeStyles();
     this._syncResetSizeControls();
+  },
+
+  _handleResizePointerMove(e) {
+    const session = this._resizeSession;
+    if (!session) return;
+    this._applySessionDeltas(
+      session,
+      e.clientX - session.startX,
+      e.clientY - session.startY,
+    );
+  },
+
+  _handleResizeKeyDown(e, dir) {
+    if (!this.menu || window.innerWidth <= MOBILE_BREAKPOINT) return;
+    const isDocked = this.panelMode === "docked";
+
+    if (isResetKey(e.key)) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.resetPanelSize(resolveResetScope(dir, isDocked));
+      return;
+    }
+
+    const step = e.shiftKey ? KEY_FAST_STEP : KEY_STEP;
+    const delta = resolveKeyboardDelta(e.key, step);
+    if (!delta || !isAxisSupported(dir, isDocked, delta[0], delta[1])) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const rect = this.menu.getBoundingClientRect();
+    const { maxWidth, maxHeight } = computeMaxBounds(rect, dir, isDocked);
+    this._applySessionDeltas(
+      {
+        dir,
+        isDocked,
+        startWidth: rect.width,
+        startHeight: rect.height,
+        maxWidth,
+        maxHeight,
+      },
+      delta[0],
+      delta[1],
+    );
+    saveStoredPanelSize(this.panelSize);
   },
 
   _finishResize(persist = true) {
@@ -340,15 +473,7 @@ export const resizeMethods = {
   _handleResizeDoubleClick(e, dir) {
     e.preventDefault();
     e.stopPropagation();
-    if (this.panelMode === "docked") {
-      this.resetPanelSize("docked");
-    } else if (dir === "e" || dir === "w") {
-      this.resetPanelSize("width");
-    } else if (dir === "n" || dir === "s") {
-      this.resetPanelSize("height");
-    } else {
-      this.resetPanelSize("both");
-    }
+    this.resetPanelSize(resolveResetScope(dir, this.panelMode === "docked"));
   },
 
   /**
@@ -394,9 +519,10 @@ export const resizeMethods = {
   },
 
   /**
-   * Keep the Settings Panel Size description and Reset button synced.
+   * Keep the Settings Panel Size description, Reset button, and handle ARIA synced.
    */
   _syncResetSizeControls() {
+    const isDocked = this.panelMode === "docked";
     if (this._settingsSizeDescEl) {
       this._settingsSizeDescEl.textContent = formatPanelSizeSummary(
         this.panelMode || "floating",
@@ -407,6 +533,16 @@ export const resizeMethods = {
       const hasCustom = this.hasCustomPanelSize();
       this._resetSizeBtn.disabled = !hasCustom;
       this._resetSizeBtn.setAttribute("aria-disabled", String(!hasCustom));
+    }
+    if (Array.isArray(this._resizeHandles)) {
+      this._resizeHandles.forEach((handle) => {
+        updateSeparatorAriaValues(
+          handle,
+          handle.dataset.resizeDir || "",
+          isDocked,
+          this.panelSize,
+        );
+      });
     }
   },
 };

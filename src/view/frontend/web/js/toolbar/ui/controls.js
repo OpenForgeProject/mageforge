@@ -23,6 +23,7 @@ export const controls = {
     this.menu.classList.add("mageforge-menu-open");
     this.burgerButton.classList.add("mageforge-active");
     this.burgerButton.setAttribute("aria-expanded", "true");
+    this._syncResetSizeControls?.();
     if (this.panelMode !== "docked") {
       this._trapFocus();
     }
@@ -142,6 +143,7 @@ export const controls = {
     this._dockBlocksCountEl = null;
     this._settingsSizeDescEl = null;
     this._resetSizeBtn = null;
+    this._resizeHandles = null;
     this.dockClearBtn = null;
     this.menuOpen = false;
   },

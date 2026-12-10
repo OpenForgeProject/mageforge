@@ -20,6 +20,13 @@
   z-index: 20;
   touch-action: none;
   user-select: none;
+  outline: none;
+}
+
+.mageforge-resize-handle:focus-visible {
+  outline: 2px solid var(--mageforge-focus-ring);
+  outline-offset: -1px;
+  border-radius: var(--mageforge-radius-xs);
 }
 
 /* ============================================================================
@@ -112,7 +119,11 @@
 .mageforge-resize-handle--n.is-active::after,
 .mageforge-resize-handle--s.is-active::after,
 .mageforge-resize-handle--e.is-active::after,
-.mageforge-resize-handle--w.is-active::after {
+.mageforge-resize-handle--w.is-active::after,
+.mageforge-resize-handle--n:focus-visible::after,
+.mageforge-resize-handle--s:focus-visible::after,
+.mageforge-resize-handle--e:focus-visible::after,
+.mageforge-resize-handle--w:focus-visible::after {
   opacity: 1;
   box-shadow: 0 0 8px var(--mageforge-color-blue-alpha-35);
 }
@@ -140,7 +151,9 @@
 .mageforge-toolbar[data-panel-mode="docked"]
   .mageforge-resize-handle--w:hover::before,
 .mageforge-toolbar[data-panel-mode="docked"]
-  .mageforge-resize-handle--w.is-active::before {
+  .mageforge-resize-handle--w.is-active::before,
+.mageforge-toolbar[data-panel-mode="docked"]
+  .mageforge-resize-handle--w:focus-visible::before {
   background: var(--mageforge-color-blue);
   opacity: 1;
   height: 44px;
@@ -259,62 +272,80 @@
 .mageforge-resize-handle--ne.is-active::after,
 .mageforge-resize-handle--nw.is-active::after,
 .mageforge-resize-handle--se.is-active::after,
-.mageforge-resize-handle--sw.is-active::after {
+.mageforge-resize-handle--sw.is-active::after,
+.mageforge-resize-handle--ne:focus-visible::after,
+.mageforge-resize-handle--nw:focus-visible::after,
+.mageforge-resize-handle--se:focus-visible::after,
+.mageforge-resize-handle--sw:focus-visible::after {
   border-color: var(--mageforge-color-blue);
   opacity: 1;
 }
 
 /* ============================================================================
-   Active Handles by Layout Mode & Dock Corner
+   Active Handles by Layout Mode & Dock Corner (Desktop / Tablet > 680px)
    ========================================================================== */
 
-/* Docked Right Sidebar Drawer: resize width from left edge */
-.mageforge-toolbar[data-panel-mode="docked"] .mageforge-resize-handle--w {
-  display: block;
-}
+@media (min-width: 681px) {
+  /* Docked Right Sidebar Drawer: resize width from left edge */
+  .mageforge-toolbar[data-panel-mode="docked"] .mageforge-resize-handle--w {
+    display: block;
+  }
 
-/* Floating Bottom-Left (default): free edges are top, right, top-right */
-.mageforge-toolbar:not([data-panel-mode="docked"]):not([data-position])
-  .mageforge-resize-handle--n,
-.mageforge-toolbar:not([data-panel-mode="docked"]):not([data-position])
-  .mageforge-resize-handle--e,
-.mageforge-toolbar:not([data-panel-mode="docked"]):not([data-position])
-  .mageforge-resize-handle--ne,
-.mageforge-toolbar:not([data-panel-mode="docked"])[data-position="bottom-left"]
-  .mageforge-resize-handle--n,
-.mageforge-toolbar:not([data-panel-mode="docked"])[data-position="bottom-left"]
-  .mageforge-resize-handle--e,
-.mageforge-toolbar:not([data-panel-mode="docked"])[data-position="bottom-left"]
-  .mageforge-resize-handle--ne {
-  display: block;
-}
+  /* Floating Bottom-Left (default): free edges are top, right, top-right */
+  .mageforge-toolbar:not([data-panel-mode="docked"]):not([data-position])
+    .mageforge-resize-handle--n,
+  .mageforge-toolbar:not([data-panel-mode="docked"]):not([data-position])
+    .mageforge-resize-handle--e,
+  .mageforge-toolbar:not([data-panel-mode="docked"]):not([data-position])
+    .mageforge-resize-handle--ne,
+  .mageforge-toolbar:not(
+      [data-panel-mode="docked"]
+    )[data-position="bottom-left"]
+    .mageforge-resize-handle--n,
+  .mageforge-toolbar:not(
+      [data-panel-mode="docked"]
+    )[data-position="bottom-left"]
+    .mageforge-resize-handle--e,
+  .mageforge-toolbar:not(
+      [data-panel-mode="docked"]
+    )[data-position="bottom-left"]
+    .mageforge-resize-handle--ne {
+    display: block;
+  }
 
-/* Floating Bottom-Right: free edges are top, left, top-left */
-.mageforge-toolbar:not([data-panel-mode="docked"])[data-position="bottom-right"]
-  .mageforge-resize-handle--n,
-.mageforge-toolbar:not([data-panel-mode="docked"])[data-position="bottom-right"]
-  .mageforge-resize-handle--w,
-.mageforge-toolbar:not([data-panel-mode="docked"])[data-position="bottom-right"]
-  .mageforge-resize-handle--nw {
-  display: block;
-}
+  /* Floating Bottom-Right: free edges are top, left, top-left */
+  .mageforge-toolbar:not(
+      [data-panel-mode="docked"]
+    )[data-position="bottom-right"]
+    .mageforge-resize-handle--n,
+  .mageforge-toolbar:not(
+      [data-panel-mode="docked"]
+    )[data-position="bottom-right"]
+    .mageforge-resize-handle--w,
+  .mageforge-toolbar:not(
+      [data-panel-mode="docked"]
+    )[data-position="bottom-right"]
+    .mageforge-resize-handle--nw {
+    display: block;
+  }
 
-/* Floating Top-Left: free edges are bottom, right, bottom-right */
-.mageforge-toolbar:not([data-panel-mode="docked"])[data-position="top-left"]
-  .mageforge-resize-handle--s,
-.mageforge-toolbar:not([data-panel-mode="docked"])[data-position="top-left"]
-  .mageforge-resize-handle--e,
-.mageforge-toolbar:not([data-panel-mode="docked"])[data-position="top-left"]
-  .mageforge-resize-handle--se {
-  display: block;
-}
+  /* Floating Top-Left: free edges are bottom, right, bottom-right */
+  .mageforge-toolbar:not([data-panel-mode="docked"])[data-position="top-left"]
+    .mageforge-resize-handle--s,
+  .mageforge-toolbar:not([data-panel-mode="docked"])[data-position="top-left"]
+    .mageforge-resize-handle--e,
+  .mageforge-toolbar:not([data-panel-mode="docked"])[data-position="top-left"]
+    .mageforge-resize-handle--se {
+    display: block;
+  }
 
-/* Floating Top-Right: free edges are bottom, left, bottom-left */
-.mageforge-toolbar:not([data-panel-mode="docked"])[data-position="top-right"]
-  .mageforge-resize-handle--s,
-.mageforge-toolbar:not([data-panel-mode="docked"])[data-position="top-right"]
-  .mageforge-resize-handle--w,
-.mageforge-toolbar:not([data-panel-mode="docked"])[data-position="top-right"]
-  .mageforge-resize-handle--sw {
-  display: block;
+  /* Floating Top-Right: free edges are bottom, left, bottom-left */
+  .mageforge-toolbar:not([data-panel-mode="docked"])[data-position="top-right"]
+    .mageforge-resize-handle--s,
+  .mageforge-toolbar:not([data-panel-mode="docked"])[data-position="top-right"]
+    .mageforge-resize-handle--w,
+  .mageforge-toolbar:not([data-panel-mode="docked"])[data-position="top-right"]
+    .mageforge-resize-handle--sw {
+    display: block;
+  }
 }
