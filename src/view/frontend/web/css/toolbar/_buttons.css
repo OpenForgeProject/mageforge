@@ -112,7 +112,9 @@
 
 .mageforge-group-reset-btn:disabled,
 .mageforge-group-reset-btn[aria-disabled="true"],
-.mageforge-group-reset-btn.mageforge-group-reset-btn--disabled {
+.mageforge-group-reset-btn.mageforge-group-reset-btn--disabled,
+.mageforge-btn-secondary:disabled,
+.mageforge-btn-secondary[aria-disabled="true"] {
   opacity: 0.38;
   cursor: not-allowed;
   pointer-events: none;

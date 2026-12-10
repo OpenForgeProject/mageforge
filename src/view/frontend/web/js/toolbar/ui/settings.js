@@ -213,6 +213,9 @@ export const settingsMethods = {
       ),
     );
 
+    // Resizable Panel Dimensions
+    card.appendChild(this._buildPanelSizeSettingRow());
+
     return card;
   },
 

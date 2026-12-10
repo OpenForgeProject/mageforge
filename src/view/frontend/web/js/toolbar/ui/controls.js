@@ -23,6 +23,7 @@ export const controls = {
     this.menu.classList.add("mageforge-menu-open");
     this.burgerButton.classList.add("mageforge-active");
     this.burgerButton.setAttribute("aria-expanded", "true");
+    this._syncResetSizeControls?.();
     if (this.panelMode !== "docked") {
       this._trapFocus();
     }
@@ -111,6 +112,8 @@ export const controls = {
   },
 
   destroyToolbar() {
+    this._finishResize?.(false);
+    this._destroyPanelSize?.();
     if (this._outsideClickHandler) {
       document.removeEventListener("click", this._outsideClickHandler);
       this._outsideClickHandler = null;
@@ -139,6 +142,9 @@ export const controls = {
     this._dockModeBtn = null;
     this._dockScorePillEl = null;
     this._dockBlocksCountEl = null;
+    this._settingsSizeDescEl = null;
+    this._resetSizeBtn = null;
+    this._resizeHandles = null;
     this.dockClearBtn = null;
     this.menuOpen = false;
   },
@@ -240,6 +246,7 @@ export const controls = {
         : "Dock panel to right side";
     }
     this._syncSegmentedGroup("[data-setting-panel-mode]", this.panelMode);
+    this._syncResetSizeControls?.();
     if (this.menuOpen) {
       if (this.panelMode === "docked") this._releaseFocusTrap();
       else this._trapFocus();
@@ -260,6 +267,7 @@ export const controls = {
       this.container.setAttribute("data-position", position);
     }
     this._syncSegmentedGroup("[data-setting-position]", position);
+    this._syncResizeHandleAria?.();
   },
 
   /**

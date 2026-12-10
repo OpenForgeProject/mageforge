@@ -90,13 +90,13 @@ MageForge includes a unified in-browser DevTools dock and panel (strictly CSS-is
 
 **Features:**
 
-- **Unified DevTools Dock & Panel** — Switch between a floating popover and a docked right-hand sidebar drawer in Dark, Light, or Auto colour schemes
+- **Unified DevTools Dock & Panel** — Switch between a resizable floating popover and a resizable docked right-hand sidebar drawer in Dark, Light, or Auto colour schemes
 - **Interactive Element Inspector** — Compact non-intrusive Hover-HUD on storefront elements, interactive layout/DOM breadcrumbs, and `↑` / `↓` parent/child stepping
 - **Page Block & Template Explorer** — Searchable, filterable tree of every rendered Magento block on the page (`All`, `Overrides`, `No Cache`, `Slow >50ms`) with live hover highlighting
 - **Main-Thread & Core Web Vitals Profiler** — Live browser `PerformanceObserver` telemetry for TTFB & `Server-Timing` waterfalls, Google 4-phase `LCP` breakdown, `CLS` layout-shift culprits mapped to Magento `.phtml` blocks, runtime Magento AJAX/GraphQL/`customer-data` requests, Long Tasks (`>50 ms`) & `TBT`, Chromium `long-animation-frame` (LoAF) script/reflow attribution, render-blocking resources, and `INP` interactions
 - **27 Automated Storefront Audits** — Accessibility (WCAG), SEO, Performance (including Main-Thread Blockers), HTML Quality, and Schema/JSON-LD checks with 1-click **Inspect** handoff from any finding straight to its `.phtml` template
 - **1-Click Open in IDE & Template Override** — Open templates in PhpStorm, VS Code, Cursor, Zed, Sublime Text, or custom URLs (with automatic zero-config DDEV bind-mount / Mutagen host-path detection) or copy overrides into editable `app/design/frontend` themes
-- **Unified Settings Hub** — Browser-persisted preferences for dock corner, panel layout, dock labels, default override target theme, and IDE path mappings
+- **Unified Settings Hub** — Browser-persisted preferences for dock corner, panel layout and custom dimensions, dock labels, default override target theme, and IDE path mappings
 
 ### Screenshot
 
