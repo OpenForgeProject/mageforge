@@ -275,6 +275,21 @@ class BuildCommandTest extends TestCase
         $this->assertStringNotContainsString('Interactive mode failed', $display);
     }
 
+    public function testNoArgumentsWithNoInteractionFailsEvenWithDryRun(): void
+    {
+        $this->themeList->method('getAllThemes')->willReturn([
+            new FakeThemeWithTitle('Vendor/theme', 'Vendor Theme'),
+        ]);
+        $builderPool = $this->createMock(BuilderPool::class);
+        $builderPool->expects($this->never())->method('getBuilder');
+
+        $tester = new CommandTester($this->createCommand(builderPool: $builderPool));
+        $exitCode = $tester->execute(['--dry-run' => true], ['interactive' => false]);
+
+        $this->assertSame(Command::FAILURE, $exitCode);
+        $this->assertStringContainsString('No themes specified', $tester->getDisplay());
+    }
+
     public function testResolvesVendorWildcardToAllVendorThemes(): void
     {
         $this->themeList->method('getAllThemes')->willReturn([

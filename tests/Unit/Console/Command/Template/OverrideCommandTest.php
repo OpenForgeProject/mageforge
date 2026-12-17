@@ -153,6 +153,38 @@ class OverrideCommandTest extends TestCase
         $this->assertStringContainsString("Theme 'Vendor/unknown' is not installed", $tester->getDisplay());
     }
 
+    public function testNoInteractionFailsWithoutPromptEvenWithTerminal(): void
+    {
+        $this->themeList->method('getAllThemes')->willReturn([new FakeTheme('Vendor/theme')]);
+        $command = new class (
+            $this->themeList,
+            $this->themeSuggester,
+            $this->templatePathParser,
+            $this->fallbackResolver,
+            $this->templateCopier,
+            $this->areaEmulator,
+            $this->cacheCleaner,
+            $this->directoryList,
+        ) extends OverrideCommand {
+            protected function isInteractiveTerminal(\Symfony\Component\Console\Output\OutputInterface $output): bool
+            {
+                return true;
+            }
+        };
+
+        $tester = new CommandTester($command);
+        $this->assertSame(Cli::RETURN_FAILURE, $tester->execute([], ['interactive' => false]));
+        $this->assertStringContainsString('Missing template', $tester->getDisplay());
+
+        $this->setUpResolvableTemplate();
+        $tester = new CommandTester($command);
+        $this->assertSame(
+            Cli::RETURN_FAILURE,
+            $tester->execute(['template' => 'Magento_Catalog::a.phtml'], ['interactive' => false]),
+        );
+        $this->assertStringContainsString('Missing target theme', $tester->getDisplay());
+    }
+
     public function testAdminhtmlThemesAreNotOfferedAsTargets(): void
     {
         $this->themeList->method('getAllThemes')->willReturn([

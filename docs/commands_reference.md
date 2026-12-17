@@ -57,7 +57,7 @@ Pass all required arguments and options when running commands from CI, scripts o
   - `mageforge:dependencies:update`
   - `mageforge:theme:build`
 - Dry-run mode performs validation and reporting only; it does not delete, copy, update or build.
-- Write commands fail clearly instead of waiting when required input is missing.
+- `theme:build`, `theme:watch`, `template:override` and `template:obsolete --delete` fail clearly instead of waiting when required input is missing. `theme:clean` and `dependencies:update` list the available themes and exit successfully when no theme is given without a terminal.
 - Exit codes use `0` for success and non-zero for failure.
 
 ---

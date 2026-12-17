@@ -120,6 +120,12 @@ class BuildCommand extends AbstractCommand
                 return Command::FAILURE;
             }
 
+            if (!$input->isInteractive()) {
+                $this->io->error('No themes specified. Pass one or more theme codes, e.g. Magento/luma.');
+                $this->displayAvailableThemes($this->io);
+                return Command::FAILURE;
+            }
+
             if (!$this->isInteractiveTerminal($output)) {
                 // Fallback for non-interactive environments
                 $this->displayAvailableThemes($this->io);

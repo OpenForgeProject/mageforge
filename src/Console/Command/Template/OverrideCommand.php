@@ -169,7 +169,7 @@ class OverrideCommand extends AbstractCommand
 
         /** @var string|null $themeOption */
         $themeOption = $input->getOption('theme');
-        $theme = $this->resolveTheme($themeOption, $frontendThemes, $output);
+        $theme = $this->resolveTheme($themeOption, $frontendThemes, $output, $input->isInteractive());
         if ($theme === null) {
             if ($themeOption === null || $themeOption === '') {
                 $this->io->error('Missing target theme. Pass it with --theme=Vendor/theme.');
@@ -478,7 +478,7 @@ class OverrideCommand extends AbstractCommand
             return trim($templateArg);
         }
 
-        if (!$this->isInteractiveTerminal($output)) {
+        if (!$input->isInteractive() || !$this->isInteractiveTerminal($output)) {
             return null;
         }
 
@@ -544,15 +544,20 @@ class OverrideCommand extends AbstractCommand
      * @param string|null $themeOption
      * @param array<string,ThemeInterface> $frontendThemes
      * @param OutputInterface $output
+     * @param bool $allowPrompt
      * @return ThemeInterface|null
      */
-    private function resolveTheme(?string $themeOption, array $frontendThemes, OutputInterface $output): ?ThemeInterface
-    {
+    private function resolveTheme(
+        ?string $themeOption,
+        array $frontendThemes,
+        OutputInterface $output,
+        bool $allowPrompt,
+    ): ?ThemeInterface {
         if ($themeOption !== null && $themeOption !== '') {
             return $this->resolveThemeFromOption($themeOption, $frontendThemes, $output);
         }
 
-        if (!$this->isInteractiveTerminal($output)) {
+        if (!$allowPrompt || !$this->isInteractiveTerminal($output)) {
             $this->displayAvailableThemes($frontendThemes);
             return null;
         }
