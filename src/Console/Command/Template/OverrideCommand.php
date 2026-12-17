@@ -109,11 +109,7 @@ class OverrideCommand extends AbstractCommand
         if ($templateInput === null) {
             $this->displayUsage();
 
-            return $this->isInteractiveTerminal($output)
-                ? Cli::RETURN_SUCCESS
-                : $this->failMissingInput(
-                    'No template specified. Pass it as the argument, e.g. Magento_Catalog::product/view/details.phtml.',
-                );
+            return $this->exitWithoutTemplate($output);
         }
 
         /** @var string|null $themeOption */
@@ -130,17 +126,8 @@ class OverrideCommand extends AbstractCommand
         $templatePath = $reference->getTemplatePath();
 
         $fallbackDirs = $this->fallbackResolver->getFallbackDirs($reference, $theme);
-        if ($fallbackDirs === []) {
-            $this->io->error(sprintf('No fallback directories found for %s.', $reference->getTemplateId()));
-            return Cli::RETURN_FAILURE;
-        }
-
-        $targetDir = $this->fallbackResolver->getThemeTargetDir($fallbackDirs, $theme);
+        $targetDir = $this->resolveTargetDir($reference, $theme, $fallbackDirs);
         if ($targetDir === null) {
-            $this->io->error(sprintf(
-                "Could not determine the override directory inside theme '%s'.",
-                $theme->getCode(),
-            ));
             return Cli::RETURN_FAILURE;
         }
 
@@ -202,6 +189,56 @@ class OverrideCommand extends AbstractCommand
             $this->io->success('Dry run: no files were copied.');
             return Cli::RETURN_SUCCESS;
         }
+
+        return $this->copyOverride($sourceFile, $targetFile, $fallbackDirs, $reference, $overrideExists, $output);
+    }
+
+    /**
+     * Resolve the override directory inside the theme, reporting why it cannot be determined
+     *
+     * @param TemplateReference $reference
+     * @param ThemeInterface $theme
+     * @param string[] $fallbackDirs
+     * @return string|null
+     */
+    private function resolveTargetDir(TemplateReference $reference, ThemeInterface $theme, array $fallbackDirs): ?string
+    {
+        if ($fallbackDirs === []) {
+            $this->io->error(sprintf('No fallback directories found for %s.', $reference->getTemplateId()));
+            return null;
+        }
+
+        $targetDir = $this->fallbackResolver->getThemeTargetDir($fallbackDirs, $theme);
+        if ($targetDir === null) {
+            $this->io->error(sprintf(
+                "Could not determine the override directory inside theme '%s'.",
+                $theme->getCode(),
+            ));
+        }
+
+        return $targetDir;
+    }
+
+    /**
+     * Copy a single template into the theme, verify that it wins the fallback and clean the caches
+     *
+     * @param string $sourceFile
+     * @param string $targetFile
+     * @param string[] $fallbackDirs
+     * @param TemplateReference $reference
+     * @param bool $overrideExists
+     * @param OutputInterface $output
+     * @return int
+     */
+    private function copyOverride(
+        string $sourceFile,
+        string $targetFile,
+        array $fallbackDirs,
+        TemplateReference $reference,
+        bool $overrideExists,
+        OutputInterface $output,
+    ): int {
+        $templatePath = $reference->getTemplatePath();
 
         if ($overrideExists) {
             $this->io->text('Replacing the existing override (--force).');
@@ -268,20 +305,7 @@ class OverrideCommand extends AbstractCommand
         }
 
         $targetBase = $subPath === '' ? $targetDir : $targetDir . '/' . $subPath;
-        $copies = [];
-        foreach ($sources as $relativePath => $sourceFile) {
-            // Numeric file names become integer array keys
-            $relativePath = (string) $relativePath;
-            if (isset($overridden[$relativePath]) && !$isForce) {
-                continue;
-            }
-            $templatePath = $subPath === '' ? $relativePath : $subPath . '/' . $relativePath;
-            $copies[] = [
-                'path' => $templatePath,
-                'source' => $sourceFile,
-                'target' => $targetDir . '/' . $templatePath,
-            ];
-        }
+        $copies = $this->collectDirectoryCopies($sources, $overridden, $subPath, $targetDir, $isForce);
         // Files that only exist in the theme have no other source to copy from
         $skipped = count($overridden) - ($isForce ? count(array_intersect_key($overridden, $sources)) : 0);
 
@@ -349,6 +373,58 @@ class OverrideCommand extends AbstractCommand
 
         $this->io->success(sprintf('%d file(s) copied to %s', count($copies), $this->toRelativePath($targetBase)));
         return Cli::RETURN_SUCCESS;
+    }
+
+    /**
+     * Pick the files of a template directory that still have to be copied
+     *
+     * @param array<int|string,string> $sources Source files keyed by their path relative to $subPath
+     * @param array<int|string,string> $overridden Files already in the theme, keyed the same way
+     * @param string $subPath
+     * @param string $targetDir
+     * @param bool $isForce
+     * @return array<int,array{path: string, source: string, target: string}>
+     */
+    private function collectDirectoryCopies(
+        array $sources,
+        array $overridden,
+        string $subPath,
+        string $targetDir,
+        bool $isForce,
+    ): array {
+        $copies = [];
+        foreach ($sources as $relativePath => $sourceFile) {
+            // Numeric file names become integer array keys
+            $relativePath = (string) $relativePath;
+            if (isset($overridden[$relativePath]) && !$isForce) {
+                continue;
+            }
+            $templatePath = $subPath === '' ? $relativePath : $subPath . '/' . $relativePath;
+            $copies[] = [
+                'path' => $templatePath,
+                'source' => $sourceFile,
+                'target' => $targetDir . '/' . $templatePath,
+            ];
+        }
+
+        return $copies;
+    }
+
+    /**
+     * Get the exit code for a run without a template
+     *
+     * A cancelled interactive prompt is not an error; a missing template argument in a non-interactive run is.
+     *
+     * @param OutputInterface $output
+     * @return int
+     */
+    private function exitWithoutTemplate(OutputInterface $output): int
+    {
+        return $this->isInteractiveTerminal($output)
+            ? Cli::RETURN_SUCCESS
+            : $this->failMissingInput(
+                'No template specified. Pass it as the argument, e.g. Magento_Catalog::product/view/details.phtml.',
+            );
     }
 
     /**

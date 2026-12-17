@@ -102,15 +102,9 @@ class ObsoleteCommand extends AbstractCommand
     protected function executeCommand(InputInterface $input, OutputInterface $output): int
     {
         $isJson = $this->isJsonOutput();
-        $isDelete = (bool) $input->getOption('delete');
-        if ($isDelete && $isJson) {
-            $this->io->error('--delete cannot be combined with --format=json.');
-            $this->writeJsonError('--delete cannot be combined with --format=json.');
-            return Cli::RETURN_FAILURE;
-        }
-
-        if ($isDelete && !$input->getOption('yes') && !$input->isInteractive()) {
-            return $this->failMissingInput('--delete needs a confirmation. Pass --yes to delete without asking.');
+        $invalidDeleteOptionsExitCode = $this->validateDeleteOptions($input);
+        if ($invalidDeleteOptionsExitCode !== null) {
+            return $invalidDeleteOptionsExitCode;
         }
 
         $isInteractive = !$isJson && $input->isInteractive() && $this->isInteractiveTerminal($output);
@@ -120,21 +114,11 @@ class ObsoleteCommand extends AbstractCommand
             return Cli::RETURN_FAILURE;
         }
         if ($themes === []) {
-            if ($isJson) {
-                $this->writeJson([]);
-            } else {
-                $this->io->warning('No frontend themes found to check.');
-            }
+            $this->reportNoThemes();
             return Cli::RETURN_SUCCESS;
         }
 
-        $isDeep = (bool) $input->getOption('deep');
-        if ($isInteractive) {
-            $selected = $this->promptForOptions(!$isDeep, !$isDelete);
-            $isDeep = $isDeep || in_array('deep', $selected, true);
-            $isDelete = $isDelete || in_array('delete', $selected, true);
-        }
-
+        [$isDeep, $isDelete] = $this->resolveScanOptions($input, $isInteractive);
         $findings = [];
         foreach ($themes as $theme) {
             $this->areaEmulator->emulate($theme->getArea());
@@ -163,6 +147,66 @@ class ObsoleteCommand extends AbstractCommand
         $failOnFound = (bool) $input->getOption('fail-on-found');
 
         return $failOnFound && $findings !== [] ? Cli::RETURN_FAILURE : Cli::RETURN_SUCCESS;
+    }
+
+    /**
+     * Check that --delete can run: it needs plain output and either a confirmation or --yes
+     *
+     * @param InputInterface $input
+     * @return int|null The failure exit code, or null when the options are valid
+     */
+    private function validateDeleteOptions(InputInterface $input): ?int
+    {
+        if (!$input->getOption('delete')) {
+            return null;
+        }
+
+        if ($this->isJsonOutput()) {
+            $this->io->error('--delete cannot be combined with --format=json.');
+            $this->writeJsonError('--delete cannot be combined with --format=json.');
+            return Cli::RETURN_FAILURE;
+        }
+
+        if (!$input->getOption('yes') && !$input->isInteractive()) {
+            return $this->failMissingInput('--delete needs a confirmation. Pass --yes to delete without asking.');
+        }
+
+        return null;
+    }
+
+    /**
+     * Report that there are no frontend themes to check
+     *
+     * @return void
+     */
+    private function reportNoThemes(): void
+    {
+        if ($this->isJsonOutput()) {
+            $this->writeJson([]);
+            return;
+        }
+
+        $this->io->warning('No frontend themes found to check.');
+    }
+
+    /**
+     * Determine the scan options from the flags and, in a terminal, the options menu
+     *
+     * @param InputInterface $input
+     * @param bool $isInteractive
+     * @return array{0: bool, 1: bool} Whether to scan deeply and whether to delete
+     */
+    private function resolveScanOptions(InputInterface $input, bool $isInteractive): array
+    {
+        $isDeep = (bool) $input->getOption('deep');
+        $isDelete = (bool) $input->getOption('delete');
+        if ($isInteractive) {
+            $selected = $this->promptForOptions(!$isDeep, !$isDelete);
+            $isDeep = $isDeep || in_array('deep', $selected, true);
+            $isDelete = $isDelete || in_array('delete', $selected, true);
+        }
+
+        return [$isDeep, $isDelete];
     }
 
     /**
