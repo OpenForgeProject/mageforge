@@ -138,6 +138,15 @@ class ObsoleteCommand extends AbstractCommand
         return $failOnFound && $findings !== [] ? Cli::RETURN_FAILURE : Cli::RETURN_SUCCESS;
     }
 
+    /**
+     * Reject option combinations that cannot run safely
+     *
+     * @param bool $isDelete
+     * @param bool $isJson
+     * @param bool $isInteractive
+     * @param InputInterface $input
+     * @return int|null Exit code when the options are invalid
+     */
     private function validateDeleteOptions(
         bool $isDelete,
         bool $isJson,
@@ -158,6 +167,13 @@ class ObsoleteCommand extends AbstractCommand
         return null;
     }
 
+    /**
+     * Return an exit code when there is nothing to scan
+     *
+     * @param ThemeInterface[]|null $themes
+     * @param bool $isJson
+     * @return int|null
+     */
     private function handleEmptyThemes(?array $themes, bool $isJson): ?int
     {
         if ($themes === null) {
@@ -176,6 +192,13 @@ class ObsoleteCommand extends AbstractCommand
         return Cli::RETURN_SUCCESS;
     }
 
+    /**
+     * Let the user add the deep and delete options in interactive mode
+     *
+     * @param bool $isDeep
+     * @param bool $isDelete
+     * @return array{0: bool, 1: bool} Resulting deep and delete flags
+     */
     private function resolveInteractiveOptions(bool $isDeep, bool $isDelete): array
     {
         $selected = $this->promptForOptions(!$isDeep, !$isDelete);
@@ -186,6 +209,13 @@ class ObsoleteCommand extends AbstractCommand
         ];
     }
 
+    /**
+     * Scan the given themes for obsolete overrides
+     *
+     * @param ThemeInterface[] $themes
+     * @param bool $isDeep
+     * @return list<ObsoleteOverride>
+     */
     private function scanFindings(array $themes, bool $isDeep): array
     {
         $findings = [];
@@ -197,6 +227,14 @@ class ObsoleteCommand extends AbstractCommand
         return $findings;
     }
 
+    /**
+     * Output the findings as JSON or as a table
+     *
+     * @param list<ObsoleteOverride> $findings
+     * @param ThemeInterface[] $themes
+     * @param bool $isJson
+     * @return void
+     */
     private function reportFindings(array $findings, array $themes, bool $isJson): void
     {
         if ($isJson) {
@@ -207,6 +245,15 @@ class ObsoleteCommand extends AbstractCommand
         $this->displayFindings($findings, array_map(static fn($theme) => $theme->getCode(), $themes));
     }
 
+    /**
+     * Delete the safe findings when requested
+     *
+     * @param ObsoleteOverride[] $findings
+     * @param bool $isDelete
+     * @param bool $assumeYes
+     * @param OutputInterface $output
+     * @return array{0: ObsoleteOverride[], 1: bool} Remaining findings and whether the deletion failed
+     */
     private function deleteFindingsIfRequested(
         array $findings,
         bool $isDelete,

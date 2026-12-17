@@ -142,6 +142,14 @@ class OverrideCommand extends AbstractCommand
         );
     }
 
+    /**
+     * Resolve the template input and target theme, reporting missing input
+     *
+     * @param InputInterface $input
+     * @param OutputInterface $output
+     * @param array<string,ThemeInterface> $frontendThemes
+     * @return array{0: string, 1: ThemeInterface}|null
+     */
     private function resolveExecutionContext(
         InputInterface $input,
         OutputInterface $output,
@@ -172,6 +180,15 @@ class OverrideCommand extends AbstractCommand
         return [$templateInput, $theme];
     }
 
+    /**
+     * Ensure fallback directories and a target directory exist
+     *
+     * @param TemplateReference $reference
+     * @param ThemeInterface $theme
+     * @param string[] $fallbackDirs
+     * @param string|null $targetDir
+     * @return int|null Exit code when the path is unusable
+     */
     private function validateFallbackPath(
         TemplateReference $reference,
         ThemeInterface $theme,
@@ -193,6 +210,19 @@ class OverrideCommand extends AbstractCommand
         return null;
     }
 
+    /**
+     * Copy a single template into the theme
+     *
+     * @param TemplateReference $reference
+     * @param ThemeInterface $theme
+     * @param string[] $fallbackDirs
+     * @param string $targetDir
+     * @param string $templatePath
+     * @param bool $isDryRun
+     * @param bool $isForce
+     * @param OutputInterface $output
+     * @return int
+     */
     private function overrideFile(
         TemplateReference $reference,
         ThemeInterface $theme,
@@ -314,13 +344,7 @@ class OverrideCommand extends AbstractCommand
         }
 
         $targetBase = $subPath === '' ? $targetDir : $targetDir . '/' . $subPath;
-        [$copies, $skipped] = $this->buildDirectoryCopyPlan(
-            $sources,
-            $overridden,
-            $subPath,
-            $targetDir,
-            $isForce,
-        );
+        [$copies, $skipped] = $this->buildDirectoryCopyPlan($sources, $overridden, $subPath, $targetDir, $isForce);
 
         $skippedNote = match (true) {
             $skipped === 0 => '',
@@ -377,6 +401,16 @@ class OverrideCommand extends AbstractCommand
         return Cli::RETURN_SUCCESS;
     }
 
+    /**
+     * Plan which files of a template directory are copied
+     *
+     * @param array<int|string,string> $sources
+     * @param array<int|string,string> $overridden
+     * @param string $subPath
+     * @param string $targetDir
+     * @param bool $isForce
+     * @return array{0: list<array{path: string, source: string, target: string}>, 1: int}
+     */
     private function buildDirectoryCopyPlan(
         array $sources,
         array $overridden,
@@ -398,18 +432,21 @@ class OverrideCommand extends AbstractCommand
             ];
         }
 
-        $skipped = count($overridden) - (
-            $isForce ? count(array_intersect_key($overridden, $sources)) : 0
-        );
+        $skipped = count($overridden) - ($isForce ? count(array_intersect_key($overridden, $sources)) : 0);
 
         return [$copies, $skipped];
     }
 
-    private function copyDirectoryFiles(
-        array $copies,
-        array $fallbackDirs,
-        TemplateReference $reference,
-    ): array {
+    /**
+     * Copy the planned files and report those that do not resolve to the copy afterwards
+     *
+     * @param list<array{path: string, source: string, target: string}> $copies
+     * @param string[] $fallbackDirs
+     * @param TemplateReference $reference
+     * @return list<string>
+     */
+    private function copyDirectoryFiles(array $copies, array $fallbackDirs, TemplateReference $reference): array
+    {
         $unresolved = [];
         foreach ($copies as $copy) {
             $templatePath = $copy['path'];

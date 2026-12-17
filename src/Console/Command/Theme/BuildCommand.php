@@ -181,14 +181,7 @@ class BuildCommand extends AbstractCommand
         }
 
         $validatedCodes = $this->expandWithParents($input, $output, $validatedCodes);
-        $result = $this->processBuildThemes(
-            $validatedCodes,
-            $this->io,
-            $output,
-            $isVerbose,
-            $invalidCodes,
-            $dryRun,
-        );
+        $result = $this->processBuildThemes($validatedCodes, $this->io, $output, $isVerbose, $invalidCodes, $dryRun);
 
         return $invalidCodes !== [] ? Command::FAILURE : $result;
     }
@@ -267,6 +260,7 @@ class BuildCommand extends AbstractCommand
      * @param OutputInterface $output
      * @param bool $isVerbose
      * @param array<string> $failedCodes Theme codes that were already rejected as invalid
+     * @param bool $dryRun
      * @return int
      */
     private function processBuildThemes(
@@ -278,6 +272,7 @@ class BuildCommand extends AbstractCommand
         bool $dryRun = false,
     ): int {
         $startTime = microtime(true);
+        /** @var array<int, BuildSuccessEntry> $successList */
         $successList = [];
         $totalThemes = count($themeCodes);
 
@@ -310,6 +305,19 @@ class BuildCommand extends AbstractCommand
         return $failedCount > 0 ? Command::FAILURE : Command::SUCCESS;
     }
 
+    /**
+     * Build themes with verbose output
+     *
+     * @param array<string> $themeCodes
+     * @param SymfonyStyle $io
+     * @param OutputInterface $output
+     * @param bool $isVerbose
+     * @param array<string> $failedCodes
+     * @param bool $dryRun
+     * @param array $successList
+     * @phpstan-param array<int, BuildSuccessEntry> $successList
+     * @return array{int, array<string>}
+     */
     private function processThemesVerbose(
         array $themeCodes,
         SymfonyStyle $io,
@@ -320,9 +328,11 @@ class BuildCommand extends AbstractCommand
         array &$successList,
     ): array {
         $failedCount = 0;
-        $io->title($dryRun
-            ? sprintf('Would build %d theme(s)', count($themeCodes))
-            : sprintf('Building %d theme(s)', count($themeCodes)));
+        $io->title(
+            $dryRun
+                ? sprintf('Would build %d theme(s)', count($themeCodes))
+                : sprintf('Building %d theme(s)', count($themeCodes)),
+        );
 
         foreach ($themeCodes as $themeCode) {
             if (!$this->processTheme($themeCode, $io, $output, $isVerbose, $successList, $dryRun)) {
@@ -334,6 +344,20 @@ class BuildCommand extends AbstractCommand
         return [$failedCount, $failedCodes];
     }
 
+    /**
+     * Build themes showing a spinner per theme
+     *
+     * @param array<string> $themeCodes
+     * @param SymfonyStyle $io
+     * @param OutputInterface $output
+     * @param bool $isVerbose
+     * @param array<string> $failedCodes
+     * @param bool $dryRun
+     * @param array $successList
+     * @phpstan-param array<int, BuildSuccessEntry> $successList
+     * @param int $totalThemes
+     * @return array{int, array<string>}
+     */
     private function processThemesWithSpinner(
         array $themeCodes,
         SymfonyStyle $io,
@@ -384,6 +408,21 @@ class BuildCommand extends AbstractCommand
         return [$failedCount, $failedCodes];
     }
 
+    /**
+     * Build a single validated theme behind a spinner
+     *
+     * @param string $validatedTheme
+     * @param string $themeNameCyan
+     * @param int $currentTheme
+     * @param int $totalThemes
+     * @param SymfonyStyle $io
+     * @param OutputInterface $output
+     * @param bool $isVerbose
+     * @param array $successList
+     * @phpstan-param array<int, BuildSuccessEntry> $successList
+     * @param bool $dryRun
+     * @return bool
+     */
     private function buildWithSpinner(
         string $validatedTheme,
         string $themeNameCyan,
@@ -412,14 +451,7 @@ class BuildCommand extends AbstractCommand
             &$success,
             $dryRun,
         ): bool {
-            $success = $this->buildValidatedTheme(
-                $validatedTheme,
-                $io,
-                $output,
-                $isVerbose,
-                $successList,
-                $dryRun,
-            );
+            $success = $this->buildValidatedTheme($validatedTheme, $io, $output, $isVerbose, $successList, $dryRun);
             return true;
         });
 
@@ -437,6 +469,17 @@ class BuildCommand extends AbstractCommand
         return $success;
     }
 
+    /**
+     * Write the JSON result or the human readable summary
+     *
+     * @param SymfonyStyle $io
+     * @param array $successList
+     * @phpstan-param array<int, BuildSuccessEntry> $successList
+     * @param array<string> $failedCodes
+     * @param bool $dryRun
+     * @param float $duration
+     * @return void
+     */
     private function reportBuildResult(
         SymfonyStyle $io,
         array $successList,
@@ -506,6 +549,7 @@ class BuildCommand extends AbstractCommand
      * @param bool $isVerbose
      * @param array $successList
      * @phpstan-param array<int, BuildSuccessEntry> $successList
+     * @param bool $dryRun
      * @return bool
      */
     private function buildValidatedTheme(
@@ -540,9 +584,7 @@ class BuildCommand extends AbstractCommand
         }
 
         if ($dryRun) {
-            $hyvaVersion = $this->isHyvaTheme($themeCode, $builder)
-                ? $this->hyvaVersionDetector->getVersion()
-                : null;
+            $hyvaVersion = $this->isHyvaTheme($themeCode, $builder) ? $this->hyvaVersionDetector->getVersion() : null;
             $successList[] = [
                 'theme' => $themeCode,
                 'builder' => $builder->getName(),
@@ -605,6 +647,7 @@ class BuildCommand extends AbstractCommand
      * @param bool $isVerbose
      * @param array $successList
      * @phpstan-param array<int, BuildSuccessEntry> $successList
+     * @param bool $dryRun
      * @return bool
      */
     private function processTheme(
