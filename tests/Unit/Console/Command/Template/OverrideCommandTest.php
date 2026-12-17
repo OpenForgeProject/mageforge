@@ -98,7 +98,7 @@ class OverrideCommandTest extends TestCase
         $tester = new CommandTester($this->command);
         $exitCode = $tester->execute([]);
 
-        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
         $this->assertStringContainsString('No frontend themes found.', $tester->getDisplay());
     }
 
