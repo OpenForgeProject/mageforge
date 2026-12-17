@@ -639,6 +639,7 @@ export default {
     );
 
     if (scripts.length === 0) {
+      context.setAuditIssueCounts?.(KEY, 0, 1);
       context.setAuditCounterBadge(KEY, "0", "warning");
       if (findingsContainer) {
         findingsContainer.innerHTML = "";
@@ -679,12 +680,14 @@ export default {
       return { index, parsed, parseError, issues };
     });
 
+    const totalErrors = parseErrorCount + validationErrorCount;
     const severity =
-      parseErrorCount > 0 || validationErrorCount > 0
+      totalErrors > 0
         ? "error"
         : validationWarningCount > 0
           ? "warning"
           : "success";
+    context.setAuditIssueCounts?.(KEY, totalErrors, validationWarningCount);
     context.setAuditCounterBadge(KEY, String(scripts.length), severity);
 
     if (!findingsContainer) return;

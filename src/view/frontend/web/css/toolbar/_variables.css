@@ -67,6 +67,7 @@
   --mageforge-color-yellow-rgb: 251, 191, 36;
   --mageforge-color-amber-rgb: 245, 158, 11;
   --mageforge-color-orange-rgb: 251, 146, 60;
+  --mageforge-color-pink-rgb: 236, 72, 153;
   --mageforge-color-purple-rgb: 168, 85, 247;
   --mageforge-color-cyan-rgb: 6, 182, 212;
   --mageforge-color-fuchsia-rgb: 217, 70, 239;
@@ -141,6 +142,8 @@
   --mageforge-color-teal-alpha-28: rgba(var(--mageforge-color-teal-rgb), 0.28);
   --mageforge-color-cyan-alpha-12: rgba(var(--mageforge-color-cyan-rgb), 0.12);
   --mageforge-color-cyan-alpha-30: rgba(var(--mageforge-color-cyan-rgb), 0.3);
+  --mageforge-color-pink-alpha-15: rgba(var(--mageforge-color-pink-rgb), 0.15);
+  --mageforge-color-pink-alpha-30: rgba(var(--mageforge-color-pink-rgb), 0.3);
   --mageforge-color-fuchsia-alpha-15: rgba(
     var(--mageforge-color-fuchsia-rgb),
     0.15
@@ -230,6 +233,33 @@
     135deg,
     var(--mageforge-color-blue-light) 0%,
     var(--mageforge-color-blue) 100%
+  );
+  --mageforge-wf-grid-line: rgba(var(--mageforge-color-white-rgb), 0.06);
+  --mageforge-wf-row-hover: rgba(var(--mageforge-color-white-rgb), 0.04);
+  --mageforge-wf-callout-inside-bg: rgba(
+    var(--mageforge-color-slate-950-rgb),
+    0.76
+  );
+  --mageforge-wf-grad-backend: linear-gradient(
+    90deg,
+    var(--mageforge-color-brand) 0%,
+    var(--mageforge-color-amber) 100%
+  );
+  --mageforge-wf-grad-backend-hot: linear-gradient(
+    90deg,
+    var(--mageforge-color-red) 0%,
+    var(--mageforge-color-brand) 50%,
+    var(--mageforge-color-amber) 100%
+  );
+  --mageforge-wf-grad-download: linear-gradient(
+    90deg,
+    var(--mageforge-color-brand-light) 0%,
+    var(--mageforge-color-amber) 100%
+  );
+  --mageforge-wf-grad-pink: linear-gradient(
+    90deg,
+    var(--mageforge-color-red) 0%,
+    var(--mageforge-color-pink) 100%
   );
 
   /* Radii */

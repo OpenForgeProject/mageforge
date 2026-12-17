@@ -15,6 +15,10 @@ import {
   buildClsCulpritsSection,
   buildTtfbAndLcpSection,
 } from "./profiler-sections.js";
+import {
+  captureProfilerFocusAndScroll,
+  restoreProfilerFocusAndScroll,
+} from "./profiler-waterfall.js";
 
 function formatBytes(bytes) {
   if (!bytes || bytes <= 0) return "cached / 0 B";
@@ -127,6 +131,16 @@ export const profilerMethods = {
 
     const body = document.createElement("div");
     body.className = "mageforge-tab-panel-body";
+    this._profilerScrollTop = 0;
+    body.addEventListener(
+      "scroll",
+      () => {
+        if (body.clientHeight > 0) {
+          this._profilerScrollTop = body.scrollTop;
+        }
+      },
+      { passive: true },
+    );
     this._profilerBodyEl = body;
 
     wrapper.appendChild(filterBar);
@@ -175,6 +189,20 @@ export const profilerMethods = {
     });
   },
 
+  _restoreProfilerBodyScroll(body, targetScrollTop) {
+    if (body.clientHeight > 0) {
+      body.scrollTop = targetScrollTop;
+      this._profilerScrollTop = body.scrollTop;
+    } else if (targetScrollTop > 0) {
+      requestAnimationFrame(() => {
+        if (body.clientHeight > 0) {
+          body.scrollTop = targetScrollTop;
+          this._profilerScrollTop = body.scrollTop;
+        }
+      });
+    }
+  },
+
   /**
    * Render complete Profiler view from current snapshot.
    */
@@ -183,6 +211,14 @@ export const profilerMethods = {
     this._updateProfilerNavBadge(snap);
 
     if (!this._profilerBodyEl || !this._profilerFilterBar) return;
+
+    const panelRoot =
+      this._profilerBodyEl.parentElement || this._profilerBodyEl;
+    const savedUiState = captureProfilerFocusAndScroll(panelRoot);
+    const prevBodyScrollTop =
+      this._profilerBodyEl.clientHeight > 0
+        ? this._profilerBodyEl.scrollTop
+        : (this._profilerScrollTop ?? 0);
 
     this._profilerFilterBar.innerHTML = "";
     const pills = document.createElement("div");
@@ -194,6 +230,7 @@ export const profilerMethods = {
       btn.type = "button";
       btn.className =
         "mageforge-filter-pill" + (activeFilter === key ? " is-active" : "");
+      btn.dataset.profilerFocusId = `filter:${key}`;
       btn.textContent = label;
       btn.onclick = (e) => {
         e.stopPropagation();
@@ -208,6 +245,9 @@ export const profilerMethods = {
     body.innerHTML = "";
     body.appendChild(this._buildProfilerKpiGrid(snap));
     this._appendFilteredProfilerSections(body, snap, activeFilter);
+
+    this._restoreProfilerBodyScroll(body, prevBodyScrollTop);
+    restoreProfilerFocusAndScroll(panelRoot, savedUiState);
   },
 
   _getProfilerKpiDefinitions(snap) {
@@ -265,6 +305,7 @@ export const profilerMethods = {
     const card = document.createElement(onClick ? "button" : "div");
     if (onClick) {
       card.type = "button";
+      card.dataset.profilerFocusId = `kpi:${label}`;
       card.onclick = (e) => {
         e.stopPropagation();
         onClick();

@@ -30,6 +30,12 @@ export const ICON_DOCK_SIDEBAR =
 export const ICON_CHECK_CIRCLE =
   '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>';
 
+export const ICON_COPY =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
+
+export const ICON_CHECK =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+
 export const ICON_RESET =
   '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>';
 
@@ -74,4 +80,26 @@ export function generateId(prefix) {
     globalThis.crypto?.randomUUID?.()?.slice(0, 8) ??
     Math.random().toString(36).slice(2, 10);
   return `mf-${prefix}-${rand}`;
+}
+
+const PAGE_TYPE_RULES = [
+  ["catalog-product-view", "Product"],
+  ["catalog-category-view", "Category"],
+  ["checkout-index-index", "Checkout"],
+  ["checkout-cart-index", "Cart"],
+  ["catalogsearch-result-index", "Search"],
+  ["cms-index-index", "Homepage"],
+  ["cms-page-view", "CMS Page"],
+  ["customer-account", "Account"],
+];
+
+/**
+ * Detect concise Magento page type from body classes.
+ *
+ * @returns {string}
+ */
+export function detectMagentoPageType() {
+  const classes = document.body?.className || "";
+  const match = PAGE_TYPE_RULES.find(([cls]) => classes.includes(cls));
+  return match ? match[1] : "Storefront";
 }

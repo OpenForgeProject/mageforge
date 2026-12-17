@@ -11,9 +11,11 @@ const KEY = "main-thread-blockers";
 
 function resetBlockerAuditDom(context, description, auditItem, container) {
   context.setAuditDescription?.(KEY, description);
+  context.setAuditUnavailable?.(KEY, false);
   if (auditItem) {
     auditItem.dataset.findingErrors = "0";
     auditItem.dataset.findingWarnings = "0";
+    delete auditItem.dataset.explicitCounts;
   }
   if (container) {
     container.innerHTML = "";
@@ -103,6 +105,8 @@ export default {
 
     const snap = performanceCollector.getSnapshot();
     if (!snap.capabilities.longtask && !snap.capabilities.loaf) {
+      context.setAuditUnavailable?.(KEY, true);
+      context.setAuditIssueCounts?.(KEY, 0, 0);
       context.setAuditCounterBadge(KEY, "N/A", "warning");
       context.setAuditDescription?.(
         KEY,
@@ -111,14 +115,14 @@ export default {
       return;
     }
 
+    context.setAuditUnavailable?.(KEY, false);
     const count = snap.blockers.length;
     const severity = resolveBlockerAuditSeverity(snap);
-    if (auditItem) {
-      auditItem.dataset.findingErrors =
-        severity === "error" ? String(count) : "0";
-      auditItem.dataset.findingWarnings =
-        severity === "warning" ? String(count) : "0";
-    }
+    context.setAuditIssueCounts?.(
+      KEY,
+      severity === "error" ? count : 0,
+      severity === "warning" ? count : 0,
+    );
 
     if (count === 0) {
       context.setAuditCounterBadge(KEY, "0 · 0ms", "success");

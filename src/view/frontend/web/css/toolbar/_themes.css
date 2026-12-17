@@ -40,6 +40,8 @@
   --mageforge-shadow-md: rgba(var(--mageforge-color-black-rgb), 0.12);
   --mageforge-shadow-lg: rgba(var(--mageforge-color-black-rgb), 0.18);
   --mageforge-toggle-bg-off: var(--mageforge-toggle-bg-off-light);
+  --mageforge-wf-grid-line: rgba(var(--mageforge-color-black-rgb), 0.07);
+  --mageforge-wf-row-hover: rgba(var(--mageforge-color-black-rgb), 0.035);
 }
 
 /* ============================================================================
@@ -74,5 +76,7 @@
     --mageforge-shadow-md: rgba(var(--mageforge-color-black-rgb), 0.12);
     --mageforge-shadow-lg: rgba(var(--mageforge-color-black-rgb), 0.18);
     --mageforge-toggle-bg-off: var(--mageforge-toggle-bg-off-light);
+    --mageforge-wf-grid-line: rgba(var(--mageforge-color-black-rgb), 0.07);
+    --mageforge-wf-row-hover: rgba(var(--mageforge-color-black-rgb), 0.035);
   }
 }

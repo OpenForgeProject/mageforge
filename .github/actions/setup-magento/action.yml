@@ -112,6 +112,10 @@ runs:
       run: |
         composer config minimum-stability stable
         composer config prefer-stable true
+        # Upstream Magento 2.4.8 pins web-token/jwt-framework ^3.4, whose 3.4.x
+        # releases now carry Packagist security advisories blocked by Composer 2.10+.
+        composer config --json policy.advisories.ignore \
+          '{"web-token/jwt-framework": {"constraint": "^3.4", "reason": "Upstream Magento 2.4.8 requires web-token/jwt-framework ^3.4"}}'
         composer install --no-interaction --no-progress
         bin/magento setup:install \
           --base-url=http://localhost \

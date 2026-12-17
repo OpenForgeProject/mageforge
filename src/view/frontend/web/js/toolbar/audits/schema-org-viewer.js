@@ -200,6 +200,7 @@ export default {
     const rdfaRoots = collectRdfa();
     const total = microdataRoots.length + rdfaRoots.length;
 
+    context.setAuditIssueCounts?.(KEY, 0, total > 0 ? 0 : 1);
     context.setAuditCounterBadge(
       KEY,
       String(total),
