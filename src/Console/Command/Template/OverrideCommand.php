@@ -440,7 +440,8 @@ class OverrideCommand extends AbstractCommand
     /**
      * Copy the planned files and report those that do not resolve to the copy afterwards
      *
-     * @param list<array{path: string, source: string, target: string}> $copies
+     * @param array $copies
+     * @phpstan-param list<array{path: string, source: string, target: string}> $copies
      * @param string[] $fallbackDirs
      * @param TemplateReference $reference
      * @return list<string>
