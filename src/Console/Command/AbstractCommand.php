@@ -396,6 +396,10 @@ abstract class AbstractCommand extends Command
             return true;
         }
 
+        if ($input->hasOption('dry-run') && (bool) $input->getOption('dry-run')) {
+            return false;
+        }
+
         if (!$input->isInteractive() || !$this->isInteractiveTerminal($output)) {
             return false;
         }

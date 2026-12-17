@@ -18,6 +18,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Helper\Table;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
@@ -67,6 +68,12 @@ class BuildCommand extends AbstractCommand
             )
             ->setAliases(['frontend:build']);
         $this->addParentThemeOptions();
+        $this->addOption(
+            'dry-run',
+            null,
+            InputOption::VALUE_NONE,
+            'Show which themes would be built without changing anything',
+        );
         $this->addFormatOption();
     }
 
@@ -81,6 +88,11 @@ class BuildCommand extends AbstractCommand
     {
         /** @var array<string> $themeCodes */
         $themeCodes = $input->getArgument('themeCodes');
+        $dryRun = (bool) $input->getOption('dry-run');
+
+        if ($dryRun) {
+            $this->io->note('DRY RUN MODE: No themes will be built');
+        }
 
         // Allow wildcards using the AbstractCommand helper
         if (!empty($themeCodes)) {
@@ -105,6 +117,12 @@ class BuildCommand extends AbstractCommand
             // Check if we're in an interactive terminal environment
             if ($this->isJsonOutput()) {
                 $this->writeJsonError('No themes specified. Pass one or more theme codes, e.g. Magento/luma.');
+                return Command::FAILURE;
+            }
+
+            if (!$input->isInteractive()) {
+                $this->io->error('No themes specified. Pass one or more theme codes, e.g. Magento/luma.');
+                $this->displayAvailableThemes($this->io);
                 return Command::FAILURE;
             }
 
@@ -169,7 +187,7 @@ class BuildCommand extends AbstractCommand
         }
 
         $validatedCodes = $this->expandWithParents($input, $output, $validatedCodes);
-        $result = $this->processBuildThemes($validatedCodes, $this->io, $output, $isVerbose, $invalidCodes);
+        $result = $this->processBuildThemes($validatedCodes, $this->io, $output, $isVerbose, $invalidCodes, $dryRun);
 
         return $invalidCodes !== [] ? Command::FAILURE : $result;
     }
@@ -248,6 +266,7 @@ class BuildCommand extends AbstractCommand
      * @param OutputInterface $output
      * @param bool $isVerbose
      * @param array<string> $failedCodes Theme codes that were already rejected as invalid
+     * @param bool $dryRun
      * @return int
      */
     private function processBuildThemes(
@@ -256,77 +275,228 @@ class BuildCommand extends AbstractCommand
         OutputInterface $output,
         bool $isVerbose,
         array $failedCodes = [],
+        bool $dryRun = false,
     ): int {
         $startTime = microtime(true);
+        /** @var array<int, BuildSuccessEntry> $successList */
         $successList = [];
-        $failedCount = 0;
         $totalThemes = count($themeCodes);
 
         if ($isVerbose || $this->isJsonOutput()) {
-            $io->title(sprintf('Building %d theme(s)', $totalThemes));
-
-            foreach ($themeCodes as $themeCode) {
-                if (!$this->processTheme($themeCode, $io, $output, $isVerbose, $successList)) {
-                    $failedCount++;
-                    $failedCodes[] = $themeCode;
-                }
-            }
+            [$failedCount, $failedCodes] = $this->processThemesVerbose(
+                $themeCodes,
+                $io,
+                $output,
+                $isVerbose,
+                $failedCodes,
+                $dryRun,
+                $successList,
+            );
         } else {
-            // Use the existing spinner with a customized message
-            foreach ($themeCodes as $index => $themeCode) {
-                $currentTheme = (int) $index + 1;
-
-                // Validate theme and handle suggestions BEFORE showing spinner
-                $validatedTheme = $this->validateAndCorrectTheme($themeCode, $io, $output);
-
-                if ($validatedTheme === null) {
-                    // Theme validation failed or user cancelled - skip this theme
-                    $failedCount++;
-                    $failedCodes[] = $themeCode;
-                    continue;
-                }
-
-                // Show which theme is currently being built (with validated/corrected name)
-                $themeNameCyan = sprintf('<fg=cyan>%s</>', $validatedTheme);
-                $spinner = new Spinner(sprintf(
-                    'Building %s (%d of %d) ...',
-                    $themeNameCyan,
-                    $currentTheme,
-                    $totalThemes,
-                ));
-                $success = false;
-
-                $spinner->spin(function () use ($validatedTheme, $io, $output, $isVerbose, &$successList, &$success) {
-                    $success = $this->buildValidatedTheme($validatedTheme, $io, $output, $isVerbose, $successList);
-                    return true;
-                });
-
-                if ($success) {
-                    // Show that the theme was successfully built
-                    $io->writeln(sprintf(
-                        '   Building %s (%d of %d) ... <fg=green>done</>',
-                        $themeNameCyan,
-                        $currentTheme,
-                        $totalThemes,
-                    ));
-                } else {
-                    $failedCount++;
-                    $failedCodes[] = $validatedTheme;
-                    // Show that an error occurred while building the theme
-                    $io->writeln(sprintf(
-                        '   Building %s (%d of %d) ... <fg=red>failed</>',
-                        $themeNameCyan,
-                        $currentTheme,
-                        $totalThemes,
-                    ));
-                }
-            }
+            [$failedCount, $failedCodes] = $this->processThemesWithSpinner(
+                $themeCodes,
+                $io,
+                $output,
+                $isVerbose,
+                $failedCodes,
+                $dryRun,
+                $successList,
+                $totalThemes,
+            );
         }
 
         $duration = microtime(true) - $startTime;
+        $this->reportBuildResult($io, $successList, $failedCodes, $dryRun, $duration);
+
+        return $failedCount > 0 ? Command::FAILURE : Command::SUCCESS;
+    }
+
+    /**
+     * Build themes with verbose output
+     *
+     * @param array<string> $themeCodes
+     * @param SymfonyStyle $io
+     * @param OutputInterface $output
+     * @param bool $isVerbose
+     * @param array<string> $failedCodes
+     * @param bool $dryRun
+     * @param array $successList
+     * @phpstan-param array<int, BuildSuccessEntry> $successList
+     * @return array{int, array<string>}
+     */
+    private function processThemesVerbose(
+        array $themeCodes,
+        SymfonyStyle $io,
+        OutputInterface $output,
+        bool $isVerbose,
+        array $failedCodes,
+        bool $dryRun,
+        array &$successList,
+    ): array {
+        $failedCount = 0;
+        $io->title(
+            $dryRun
+                ? sprintf('Would build %d theme(s)', count($themeCodes))
+                : sprintf('Building %d theme(s)', count($themeCodes)),
+        );
+
+        foreach ($themeCodes as $themeCode) {
+            if (!$this->processTheme($themeCode, $io, $output, $isVerbose, $successList, $dryRun)) {
+                $failedCount++;
+                $failedCodes[] = $themeCode;
+            }
+        }
+
+        return [$failedCount, $failedCodes];
+    }
+
+    /**
+     * Build themes showing a spinner per theme
+     *
+     * @param array<string> $themeCodes
+     * @param SymfonyStyle $io
+     * @param OutputInterface $output
+     * @param bool $isVerbose
+     * @param array<string> $failedCodes
+     * @param bool $dryRun
+     * @param array $successList
+     * @phpstan-param array<int, BuildSuccessEntry> $successList
+     * @param int $totalThemes
+     * @return array{int, array<string>}
+     */
+    private function processThemesWithSpinner(
+        array $themeCodes,
+        SymfonyStyle $io,
+        OutputInterface $output,
+        bool $isVerbose,
+        array $failedCodes,
+        bool $dryRun,
+        array &$successList,
+        int $totalThemes,
+    ): array {
+        $failedCount = 0;
+
+        foreach ($themeCodes as $index => $themeCode) {
+            $currentTheme = (int) $index + 1;
+            $validatedTheme = $this->validateAndCorrectTheme($themeCode, $io, $output);
+            if ($validatedTheme === null) {
+                $failedCount++;
+                $failedCodes[] = $themeCode;
+                continue;
+            }
+
+            $themeNameCyan = sprintf('<fg=cyan>%s</>', $validatedTheme);
+            $success = $this->buildWithSpinner(
+                $validatedTheme,
+                $themeNameCyan,
+                $currentTheme,
+                $totalThemes,
+                $io,
+                $output,
+                $isVerbose,
+                $successList,
+                $dryRun,
+            );
+            if ($success) {
+                continue;
+            }
+
+            $failedCount++;
+            $failedCodes[] = $validatedTheme;
+            $io->writeln(sprintf(
+                '   Building %s (%d of %d) ... <fg=red>failed</>',
+                $themeNameCyan,
+                $currentTheme,
+                $totalThemes,
+            ));
+        }
+
+        return [$failedCount, $failedCodes];
+    }
+
+    /**
+     * Build a single validated theme behind a spinner
+     *
+     * @param string $validatedTheme
+     * @param string $themeNameCyan
+     * @param int $currentTheme
+     * @param int $totalThemes
+     * @param SymfonyStyle $io
+     * @param OutputInterface $output
+     * @param bool $isVerbose
+     * @param array $successList
+     * @phpstan-param array<int, BuildSuccessEntry> $successList
+     * @param bool $dryRun
+     * @return bool
+     */
+    private function buildWithSpinner(
+        string $validatedTheme,
+        string $themeNameCyan,
+        int $currentTheme,
+        int $totalThemes,
+        SymfonyStyle $io,
+        OutputInterface $output,
+        bool $isVerbose,
+        array &$successList,
+        bool $dryRun,
+    ): bool {
+        $spinner = new Spinner(sprintf(
+            '%s %s (%d of %d) ...',
+            $dryRun ? 'Checking' : 'Building',
+            $themeNameCyan,
+            $currentTheme,
+            $totalThemes,
+        ));
+        $success = false;
+        $spinner->spin(function () use (
+            $validatedTheme,
+            $io,
+            $output,
+            $isVerbose,
+            &$successList,
+            &$success,
+            $dryRun,
+        ): bool {
+            $success = $this->buildValidatedTheme($validatedTheme, $io, $output, $isVerbose, $successList, $dryRun);
+            return true;
+        });
+
+        if ($success) {
+            $io->writeln(sprintf(
+                '   %s %s (%d of %d) ... <fg=green>%s</>',
+                $dryRun ? 'Would build' : 'Building',
+                $themeNameCyan,
+                $currentTheme,
+                $totalThemes,
+                $dryRun ? 'ok' : 'done',
+            ));
+        }
+
+        return $success;
+    }
+
+    /**
+     * Write the JSON result or the human readable summary
+     *
+     * @param SymfonyStyle $io
+     * @param array $successList
+     * @phpstan-param array<int, BuildSuccessEntry> $successList
+     * @param array<string> $failedCodes
+     * @param bool $dryRun
+     * @param float $duration
+     * @return void
+     */
+    private function reportBuildResult(
+        SymfonyStyle $io,
+        array $successList,
+        array $failedCodes,
+        bool $dryRun,
+        float $duration,
+    ): void {
         if ($this->isJsonOutput()) {
             $this->writeJson([
                 'success' => $failedCodes === [],
+                'dry_run' => $dryRun,
                 'duration_seconds' => $this->roundSeconds($duration),
                 'built' => array_map(static fn(array $entry): array => [
                     'theme' => $entry['theme'],
@@ -335,11 +505,10 @@ class BuildCommand extends AbstractCommand
                 ], $successList),
                 'failed' => $failedCodes,
             ]);
-        } else {
-            $this->displayBuildSummary($io, $successList, $duration);
+            return;
         }
 
-        return $failedCount > 0 ? Command::FAILURE : Command::SUCCESS;
+        $this->displayBuildSummary($io, $successList, $duration, $dryRun);
     }
 
     /**
@@ -386,6 +555,7 @@ class BuildCommand extends AbstractCommand
      * @param bool $isVerbose
      * @param array $successList
      * @phpstan-param array<int, BuildSuccessEntry> $successList
+     * @param bool $dryRun
      * @return bool
      */
     private function buildValidatedTheme(
@@ -394,6 +564,7 @@ class BuildCommand extends AbstractCommand
         OutputInterface $output,
         bool $isVerbose,
         array &$successList,
+        bool $dryRun = false,
     ): bool {
         $themePath = $this->themePath->getPath($themeCode);
 
@@ -410,10 +581,25 @@ class BuildCommand extends AbstractCommand
         }
 
         if ($isVerbose) {
-            $io->section(sprintf('Building theme %s using %s builder', $themeCode, $builder->getName()));
+            $io->section(sprintf(
+                '%s theme %s using %s builder',
+                $dryRun ? 'Would build' : 'Building',
+                $themeCode,
+                $builder->getName(),
+            ));
         }
 
-        // Build the theme
+        if ($dryRun) {
+            $hyvaVersion = $this->isHyvaTheme($themeCode, $builder) ? $this->hyvaVersionDetector->getVersion() : null;
+            $successList[] = [
+                'theme' => $themeCode,
+                'builder' => $builder->getName(),
+                'hyvaVersion' => $hyvaVersion,
+            ];
+            $io->text(sprintf('Would build %s using %s builder', $themeCode, $builder->getName()));
+            return true;
+        }
+
         if (!$builder->build($themeCode, $themePath, $io, $output, $isVerbose)) {
             $io->error("Failed to build theme $themeCode.");
             return false;
@@ -467,6 +653,7 @@ class BuildCommand extends AbstractCommand
      * @param bool $isVerbose
      * @param array $successList
      * @phpstan-param array<int, BuildSuccessEntry> $successList
+     * @param bool $dryRun
      * @return bool
      */
     private function processTheme(
@@ -475,6 +662,7 @@ class BuildCommand extends AbstractCommand
         OutputInterface $output,
         bool $isVerbose,
         array &$successList,
+        bool $dryRun = false,
     ): bool {
         // Validate and correct theme
         $validatedTheme = $this->validateAndCorrectTheme($themeCode, $io, $output);
@@ -484,7 +672,7 @@ class BuildCommand extends AbstractCommand
         }
 
         // Build the validated theme
-        return $this->buildValidatedTheme($validatedTheme, $io, $output, $isVerbose, $successList);
+        return $this->buildValidatedTheme($validatedTheme, $io, $output, $isVerbose, $successList, $dryRun);
     }
 
     /**
@@ -494,12 +682,34 @@ class BuildCommand extends AbstractCommand
      * @param array $successList
      * @phpstan-param array<int, BuildSuccessEntry> $successList
      * @param float $duration
+     * @param bool $dryRun
      */
-    private function displayBuildSummary(SymfonyStyle $io, array $successList, float $duration): void
-    {
+    private function displayBuildSummary(
+        SymfonyStyle $io,
+        array $successList,
+        float $duration,
+        bool $dryRun = false,
+    ): void {
         $io->newLine();
 
         $successCount = count($successList);
+
+        if ($dryRun) {
+            $io->success(sprintf(
+                'Dry run: %d theme(s) would be built. Nothing was built (checked in %.2f seconds).',
+                $successCount,
+                $duration,
+            ));
+            foreach ($successList as $entry) {
+                $io->writeln(sprintf(
+                    '<fg=cyan>%s</>: would be built using <fg=magenta>%s</> builder',
+                    $entry['theme'],
+                    $entry['builder'],
+                ));
+            }
+            $io->newLine();
+            return;
+        }
 
         if ($successCount > 0) {
             $io->success(sprintf(

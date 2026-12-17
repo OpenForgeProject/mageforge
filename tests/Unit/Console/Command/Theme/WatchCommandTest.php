@@ -188,6 +188,38 @@ class WatchCommandTest extends TestCase
         );
     }
 
+    public function testMissingThemeFailsWithoutPromptInNonInteractiveMode(): void
+    {
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute([], ['interactive' => false]);
+
+        $this->assertSame(Command::FAILURE, $exitCode);
+        $this->assertStringContainsString('No theme specified', $tester->getDisplay());
+        $this->assertStringContainsString('Pass the theme code as an argument or with --theme', $tester->getDisplay());
+    }
+
+    public function testNoInteractionFailsWithoutPromptEvenWithTerminal(): void
+    {
+        $command = new class (
+            $this->builderPool,
+            $this->themeList,
+            $this->themePath,
+            $this->themeSuggester,
+            $this->parentResolver,
+        ) extends WatchCommand {
+            protected function isInteractiveTerminal(\Symfony\Component\Console\Output\OutputInterface $output): bool
+            {
+                return true;
+            }
+        };
+
+        $tester = new CommandTester($command);
+        $exitCode = $tester->execute([], ['interactive' => false]);
+
+        $this->assertSame(Command::FAILURE, $exitCode);
+        $this->assertStringContainsString('No theme specified', $tester->getDisplay());
+    }
+
     public function testListsSuggestionsForUnknownThemeInNonInteractiveMode(): void
     {
         $this->themePath->method('getPath')->willReturn(null);

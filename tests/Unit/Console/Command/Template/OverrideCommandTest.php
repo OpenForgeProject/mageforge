@@ -98,7 +98,7 @@ class OverrideCommandTest extends TestCase
         $tester = new CommandTester($this->command);
         $exitCode = $tester->execute([]);
 
-        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
         $this->assertStringContainsString('No frontend themes found.', $tester->getDisplay());
     }
 
@@ -111,10 +111,11 @@ class OverrideCommandTest extends TestCase
         $tester = new CommandTester($this->createCommand(templatePathParser: $templatePathParser));
         $exitCode = $tester->execute([]);
 
-        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
         $display = $tester->getDisplay();
         $this->assertStringContainsString('Usage: bin/magento mageforge:template:override', $display);
         $this->assertStringContainsString('Magento_Catalog::product/view/details.phtml', $display);
+        $this->assertStringContainsString('Missing template', $display);
     }
 
     public function testMissingThemeOptionListsThemesInNonInteractiveMode(): void
@@ -129,11 +130,12 @@ class OverrideCommandTest extends TestCase
         $tester = new CommandTester($this->createCommand(areaEmulator: $areaEmulator));
         $exitCode = $tester->execute(['template' => 'Magento_Catalog::product/view/details.phtml']);
 
-        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
         $display = $tester->getDisplay();
         $this->assertStringContainsString('No theme specified. Available frontend themes:', $display);
         $this->assertStringContainsString('Vendor/theme', $display);
         $this->assertStringContainsString('Vendor/other', $display);
+        $this->assertStringContainsString('Missing target theme', $display);
     }
 
     public function testUnknownThemeWithoutSuggestionsFails(): void
@@ -151,6 +153,38 @@ class OverrideCommandTest extends TestCase
         $this->assertStringContainsString("Theme 'Vendor/unknown' is not installed", $tester->getDisplay());
     }
 
+    public function testNoInteractionFailsWithoutPromptEvenWithTerminal(): void
+    {
+        $this->themeList->method('getAllThemes')->willReturn([new FakeTheme('Vendor/theme')]);
+        $command = new class (
+            $this->themeList,
+            $this->themeSuggester,
+            $this->templatePathParser,
+            $this->fallbackResolver,
+            $this->templateCopier,
+            $this->areaEmulator,
+            $this->cacheCleaner,
+            $this->directoryList,
+        ) extends OverrideCommand {
+            protected function isInteractiveTerminal(\Symfony\Component\Console\Output\OutputInterface $output): bool
+            {
+                return true;
+            }
+        };
+
+        $tester = new CommandTester($command);
+        $this->assertSame(Cli::RETURN_FAILURE, $tester->execute([], ['interactive' => false]));
+        $this->assertStringContainsString('Missing template', $tester->getDisplay());
+
+        $this->setUpResolvableTemplate();
+        $tester = new CommandTester($command);
+        $this->assertSame(
+            Cli::RETURN_FAILURE,
+            $tester->execute(['template' => 'Magento_Catalog::a.phtml'], ['interactive' => false]),
+        );
+        $this->assertStringContainsString('Missing target theme', $tester->getDisplay());
+    }
+
     public function testAdminhtmlThemesAreNotOfferedAsTargets(): void
     {
         $this->themeList->method('getAllThemes')->willReturn([
@@ -160,7 +194,7 @@ class OverrideCommandTest extends TestCase
         $tester = new CommandTester($this->command);
         $exitCode = $tester->execute([]);
 
-        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
         $this->assertStringContainsString('No frontend themes found.', $tester->getDisplay());
     }
 

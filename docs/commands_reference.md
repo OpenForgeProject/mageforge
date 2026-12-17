@@ -47,6 +47,19 @@ Top-level structure per command:
 - `system:version` — `{module_version, latest_version, update_available}`; unknown values are `null`.
 - `system:check` — `{php, composer, node, npm, git, database, xdebug, redis, search_engine, os, disk_space, magento, php_extensions}`.
 
+## Non-interactive and dry-run usage
+
+Pass all required arguments and options when running commands from CI, scripts or agents. Symfony's `--no-interaction` option disables prompts globally.
+
+- Commands that can change files or dependencies support `--dry-run`:
+  - `mageforge:theme:clean`
+  - `mageforge:template:override`
+  - `mageforge:dependencies:update`
+  - `mageforge:theme:build`
+- Dry-run mode performs validation and reporting only; it does not delete, copy, update or build.
+- `theme:build`, `theme:watch`, `template:override` and `template:obsolete --delete` fail clearly instead of waiting when required input is missing. `theme:clean` and `dependencies:update` list the available themes and exit successfully when no theme is given without a terminal.
+- Exit codes use `0` for success and non-zero for failure.
+
 ---
 
 ## Theme Commands
@@ -91,6 +104,7 @@ bin/magento frontend:build Magento/luma Magento/blank
 
 - `--with-parents` — Build all parent themes first, without asking.
 - `--no-parents` — Never build parent themes (default in non-interactive environments).
+- `--dry-run` — Report which themes would be built without running builders or changing generated files.
 
 **Behavior:**
 

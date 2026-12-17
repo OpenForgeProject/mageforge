@@ -103,55 +103,32 @@ class ObsoleteCommand extends AbstractCommand
     {
         $isJson = $this->isJsonOutput();
         $isDelete = (bool) $input->getOption('delete');
-        if ($isDelete && $isJson) {
-            $this->io->error('--delete cannot be combined with --format=json.');
-            $this->writeJsonError('--delete cannot be combined with --format=json.');
-            return Cli::RETURN_FAILURE;
-        }
-
         $isInteractive = !$isJson && $input->isInteractive() && $this->isInteractiveTerminal($output);
+        $optionError = $this->validateDeleteOptions($isDelete, $isJson, $isInteractive, $input);
+        if ($optionError !== null) {
+            return $optionError;
+        }
 
         $themes = $this->resolveThemes($input, $output, $isInteractive);
-        if ($themes === null) {
-            return Cli::RETURN_FAILURE;
+        $themeResult = $this->handleEmptyThemes($themes, $isJson);
+        if ($themeResult !== null) {
+            return $themeResult;
         }
-        if ($themes === []) {
-            if ($isJson) {
-                $this->writeJson([]);
-            } else {
-                $this->io->warning('No frontend themes found to check.');
-            }
-            return Cli::RETURN_SUCCESS;
-        }
+        /** @var ThemeInterface[] $themes */
 
         $isDeep = (bool) $input->getOption('deep');
         if ($isInteractive) {
-            $selected = $this->promptForOptions(!$isDeep, !$isDelete);
-            $isDeep = $isDeep || in_array('deep', $selected, true);
-            $isDelete = $isDelete || in_array('delete', $selected, true);
+            [$isDeep, $isDelete] = $this->resolveInteractiveOptions($isDeep, $isDelete);
         }
 
-        $findings = [];
-        foreach ($themes as $theme) {
-            $this->areaEmulator->emulate($theme->getArea());
-            array_push($findings, ...$this->scanner->scan($theme, $isDeep));
-        }
-
-        if ($isJson) {
-            $this->writeJson($this->toArray($findings));
-        } else {
-            $this->displayFindings($findings, array_map(static fn($theme) => $theme->getCode(), $themes));
-        }
-
-        $deletionFailed = false;
-        if ($isDelete) {
-            [$findings, $deletionFailed] = $this->deleteSafeFindings(
-                $findings,
-                (bool) $input->getOption('yes'),
-                $output,
-            );
-        }
-
+        $findings = $this->scanFindings($themes, $isDeep);
+        $this->reportFindings($findings, $themes, $isJson);
+        [$findings, $deletionFailed] = $this->deleteFindingsIfRequested(
+            $findings,
+            $isDelete,
+            (bool) $input->getOption('yes'),
+            $output,
+        );
         if ($deletionFailed) {
             return Cli::RETURN_FAILURE;
         }
@@ -159,6 +136,135 @@ class ObsoleteCommand extends AbstractCommand
         $failOnFound = (bool) $input->getOption('fail-on-found');
 
         return $failOnFound && $findings !== [] ? Cli::RETURN_FAILURE : Cli::RETURN_SUCCESS;
+    }
+
+    /**
+     * Reject option combinations that cannot run safely
+     *
+     * @param bool $isDelete
+     * @param bool $isJson
+     * @param bool $isInteractive
+     * @param InputInterface $input
+     * @return int|null Exit code when the options are invalid
+     */
+    private function validateDeleteOptions(
+        bool $isDelete,
+        bool $isJson,
+        bool $isInteractive,
+        InputInterface $input,
+    ): ?int {
+        if ($isDelete && $isJson) {
+            $this->io->error('--delete cannot be combined with --format=json.');
+            $this->writeJsonError('--delete cannot be combined with --format=json.');
+            return Cli::RETURN_FAILURE;
+        }
+
+        if ($isDelete && !$isInteractive && !(bool) $input->getOption('yes')) {
+            $this->io->error('In non-interactive mode, --delete requires --yes.');
+            return Cli::RETURN_FAILURE;
+        }
+
+        return null;
+    }
+
+    /**
+     * Return an exit code when there is nothing to scan
+     *
+     * @param ThemeInterface[]|null $themes
+     * @param bool $isJson
+     * @return int|null
+     */
+    private function handleEmptyThemes(?array $themes, bool $isJson): ?int
+    {
+        if ($themes === null) {
+            return Cli::RETURN_FAILURE;
+        }
+        if ($themes !== []) {
+            return null;
+        }
+
+        if ($isJson) {
+            $this->writeJson([]);
+        } else {
+            $this->io->warning('No frontend themes found to check.');
+        }
+
+        return Cli::RETURN_SUCCESS;
+    }
+
+    /**
+     * Let the user add the deep and delete options in interactive mode
+     *
+     * @param bool $isDeep
+     * @param bool $isDelete
+     * @return array{0: bool, 1: bool} Resulting deep and delete flags
+     */
+    private function resolveInteractiveOptions(bool $isDeep, bool $isDelete): array
+    {
+        $selected = $this->promptForOptions(!$isDeep, !$isDelete);
+
+        return [
+            $isDeep || in_array('deep', $selected, true),
+            $isDelete || in_array('delete', $selected, true),
+        ];
+    }
+
+    /**
+     * Scan the given themes for obsolete overrides
+     *
+     * @param ThemeInterface[] $themes
+     * @param bool $isDeep
+     * @return list<ObsoleteOverride>
+     */
+    private function scanFindings(array $themes, bool $isDeep): array
+    {
+        $findings = [];
+        foreach ($themes as $theme) {
+            $this->areaEmulator->emulate($theme->getArea());
+            array_push($findings, ...$this->scanner->scan($theme, $isDeep));
+        }
+
+        return $findings;
+    }
+
+    /**
+     * Output the findings as JSON or as a table
+     *
+     * @param list<ObsoleteOverride> $findings
+     * @param ThemeInterface[] $themes
+     * @param bool $isJson
+     * @return void
+     */
+    private function reportFindings(array $findings, array $themes, bool $isJson): void
+    {
+        if ($isJson) {
+            $this->writeJson($this->toArray($findings));
+            return;
+        }
+
+        $this->displayFindings($findings, array_map(static fn($theme) => $theme->getCode(), $themes));
+    }
+
+    /**
+     * Delete the safe findings when requested
+     *
+     * @param ObsoleteOverride[] $findings
+     * @param bool $isDelete
+     * @param bool $assumeYes
+     * @param OutputInterface $output
+     * @return array{0: ObsoleteOverride[], 1: bool} Remaining findings and whether the deletion failed
+     */
+    private function deleteFindingsIfRequested(
+        array $findings,
+        bool $isDelete,
+        bool $assumeYes,
+        OutputInterface $output,
+    ): array {
+        if (!$isDelete) {
+            return [$findings, false];
+        }
+
+        return $this->deleteSafeFindings($findings, $assumeYes, $output);
     }
 
     /**

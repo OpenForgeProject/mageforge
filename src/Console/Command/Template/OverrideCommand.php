@@ -100,44 +100,23 @@ class OverrideCommand extends AbstractCommand
         $isForce = (bool) $input->getOption('force');
 
         $frontendThemes = $this->getFrontendThemes();
-        if ($frontendThemes === []) {
-            $this->io->warning('No frontend themes found.');
-            return Cli::RETURN_SUCCESS;
+        $themeContext = $this->resolveExecutionContext($input, $output, $frontendThemes);
+        if ($themeContext === null) {
+            return Cli::RETURN_FAILURE;
         }
-
-        $templateInput = $this->resolveTemplateInput($input, $output);
-        if ($templateInput === null) {
-            $this->displayUsage();
-            return Cli::RETURN_SUCCESS;
-        }
-
-        /** @var string|null $themeOption */
-        $themeOption = $input->getOption('theme');
-        $theme = $this->resolveTheme($themeOption, $frontendThemes, $output);
-        if ($theme === null) {
-            return $themeOption === null || $themeOption === '' ? Cli::RETURN_SUCCESS : Cli::RETURN_FAILURE;
-        }
-
-        // Load the theme area's DI configuration so fallback plugins (e.g. Hyvä compat) apply
+        [$templateInput, $theme] = $themeContext;
         $this->areaEmulator->emulate($theme->getArea());
 
         $reference = $this->templatePathParser->parse($templateInput);
         $templatePath = $reference->getTemplatePath();
 
         $fallbackDirs = $this->fallbackResolver->getFallbackDirs($reference, $theme);
-        if ($fallbackDirs === []) {
-            $this->io->error(sprintf('No fallback directories found for %s.', $reference->getTemplateId()));
-            return Cli::RETURN_FAILURE;
-        }
-
         $targetDir = $this->fallbackResolver->getThemeTargetDir($fallbackDirs, $theme);
-        if ($targetDir === null) {
-            $this->io->error(sprintf(
-                "Could not determine the override directory inside theme '%s'.",
-                $theme->getCode(),
-            ));
-            return Cli::RETURN_FAILURE;
+        $pathError = $this->validateFallbackPath($reference, $theme, $fallbackDirs, $targetDir);
+        if ($pathError !== null) {
+            return $pathError;
         }
+        /** @var string $targetDir */
 
         if ($reference->isDirectory()) {
             return $this->overrideDirectory(
@@ -151,8 +130,110 @@ class OverrideCommand extends AbstractCommand
             );
         }
 
-        $targetFile = $targetDir . '/' . $templatePath;
+        return $this->overrideFile(
+            $reference,
+            $theme,
+            $fallbackDirs,
+            $targetDir,
+            $templatePath,
+            $isDryRun,
+            $isForce,
+            $output,
+        );
+    }
 
+    /**
+     * Resolve the template input and target theme, reporting missing input
+     *
+     * @param InputInterface $input
+     * @param OutputInterface $output
+     * @param array<string,ThemeInterface> $frontendThemes
+     * @return array{0: string, 1: ThemeInterface}|null
+     */
+    private function resolveExecutionContext(
+        InputInterface $input,
+        OutputInterface $output,
+        array $frontendThemes,
+    ): ?array {
+        if ($frontendThemes === []) {
+            $this->io->warning('No frontend themes found.');
+            return null;
+        }
+
+        $templateInput = $this->resolveTemplateInput($input, $output);
+        if ($templateInput === null) {
+            $this->displayUsage();
+            $this->io->error('Missing template. Pass it as the template argument.');
+            return null;
+        }
+
+        /** @var string|null $themeOption */
+        $themeOption = $input->getOption('theme');
+        $theme = $this->resolveTheme($themeOption, $frontendThemes, $output, $input->isInteractive());
+        if ($theme === null) {
+            if ($themeOption === null || $themeOption === '') {
+                $this->io->error('Missing target theme. Pass it with --theme=Vendor/theme.');
+            }
+            return null;
+        }
+
+        return [$templateInput, $theme];
+    }
+
+    /**
+     * Ensure fallback directories and a target directory exist
+     *
+     * @param TemplateReference $reference
+     * @param ThemeInterface $theme
+     * @param string[] $fallbackDirs
+     * @param string|null $targetDir
+     * @return int|null Exit code when the path is unusable
+     */
+    private function validateFallbackPath(
+        TemplateReference $reference,
+        ThemeInterface $theme,
+        array $fallbackDirs,
+        ?string $targetDir,
+    ): ?int {
+        if ($fallbackDirs === []) {
+            $this->io->error(sprintf('No fallback directories found for %s.', $reference->getTemplateId()));
+            return Cli::RETURN_FAILURE;
+        }
+        if ($targetDir === null) {
+            $this->io->error(sprintf(
+                "Could not determine the override directory inside theme '%s'.",
+                $theme->getCode(),
+            ));
+            return Cli::RETURN_FAILURE;
+        }
+
+        return null;
+    }
+
+    /**
+     * Copy a single template into the theme
+     *
+     * @param TemplateReference $reference
+     * @param ThemeInterface $theme
+     * @param string[] $fallbackDirs
+     * @param string $targetDir
+     * @param string $templatePath
+     * @param bool $isDryRun
+     * @param bool $isForce
+     * @param OutputInterface $output
+     * @return int
+     */
+    private function overrideFile(
+        TemplateReference $reference,
+        ThemeInterface $theme,
+        array $fallbackDirs,
+        string $targetDir,
+        string $templatePath,
+        bool $isDryRun,
+        bool $isForce,
+        OutputInterface $output,
+    ): int {
+        $targetFile = $targetDir . '/' . $templatePath;
         $sourceFile = $this->fallbackResolver->findFirstExistingFile($fallbackDirs, $templatePath);
         if ($sourceFile === null) {
             $this->io->error(sprintf(
@@ -263,22 +344,7 @@ class OverrideCommand extends AbstractCommand
         }
 
         $targetBase = $subPath === '' ? $targetDir : $targetDir . '/' . $subPath;
-        $copies = [];
-        foreach ($sources as $relativePath => $sourceFile) {
-            // Numeric file names become integer array keys
-            $relativePath = (string) $relativePath;
-            if (isset($overridden[$relativePath]) && !$isForce) {
-                continue;
-            }
-            $templatePath = $subPath === '' ? $relativePath : $subPath . '/' . $relativePath;
-            $copies[] = [
-                'path' => $templatePath,
-                'source' => $sourceFile,
-                'target' => $targetDir . '/' . $templatePath,
-            ];
-        }
-        // Files that only exist in the theme have no other source to copy from
-        $skipped = count($overridden) - ($isForce ? count(array_intersect_key($overridden, $sources)) : 0);
+        [$copies, $skipped] = $this->buildDirectoryCopyPlan($sources, $overridden, $subPath, $targetDir, $isForce);
 
         $skippedNote = match (true) {
             $skipped === 0 => '',
@@ -311,18 +377,7 @@ class OverrideCommand extends AbstractCommand
             return Cli::RETURN_SUCCESS;
         }
 
-        $unresolved = [];
-        foreach ($copies as $copy) {
-            $templatePath = $copy['path'];
-            $sourceModuleName = $this->resolveSourceModuleName($copy['source'], $fallbackDirs, $reference);
-            $this->templateCopier->copy($copy['source'], $copy['target'], $sourceModuleName);
-
-            // Verify that Magento's fallback now resolves the file to the new override
-            $resolved = $this->fallbackResolver->findFirstExistingFile($fallbackDirs, $templatePath);
-            if ($resolved !== $copy['target']) {
-                $unresolved[] = $templatePath;
-            }
-        }
+        $unresolved = $this->copyDirectoryFiles($copies, $fallbackDirs, $reference);
 
         if ($unresolved !== []) {
             $list = implode("\n  - ", $unresolved);
@@ -347,6 +402,68 @@ class OverrideCommand extends AbstractCommand
     }
 
     /**
+     * Plan which files of a template directory are copied
+     *
+     * @param array<int|string,string> $sources
+     * @param array<int|string,string> $overridden
+     * @param string $subPath
+     * @param string $targetDir
+     * @param bool $isForce
+     * @return array{0: list<array{path: string, source: string, target: string}>, 1: int}
+     */
+    private function buildDirectoryCopyPlan(
+        array $sources,
+        array $overridden,
+        string $subPath,
+        string $targetDir,
+        bool $isForce,
+    ): array {
+        $copies = [];
+        foreach ($sources as $relativePath => $sourceFile) {
+            $relativePath = (string) $relativePath;
+            if (isset($overridden[$relativePath]) && !$isForce) {
+                continue;
+            }
+            $templatePath = $subPath === '' ? $relativePath : $subPath . '/' . $relativePath;
+            $copies[] = [
+                'path' => $templatePath,
+                'source' => $sourceFile,
+                'target' => $targetDir . '/' . $templatePath,
+            ];
+        }
+
+        $skipped = count($overridden) - ($isForce ? count(array_intersect_key($overridden, $sources)) : 0);
+
+        return [$copies, $skipped];
+    }
+
+    /**
+     * Copy the planned files and report those that do not resolve to the copy afterwards
+     *
+     * @param array $copies
+     * @phpstan-param list<array{path: string, source: string, target: string}> $copies
+     * @param string[] $fallbackDirs
+     * @param TemplateReference $reference
+     * @return list<string>
+     */
+    private function copyDirectoryFiles(array $copies, array $fallbackDirs, TemplateReference $reference): array
+    {
+        $unresolved = [];
+        foreach ($copies as $copy) {
+            $templatePath = $copy['path'];
+            $sourceModuleName = $this->resolveSourceModuleName($copy['source'], $fallbackDirs, $reference);
+            $this->templateCopier->copy($copy['source'], $copy['target'], $sourceModuleName);
+
+            $resolved = $this->fallbackResolver->findFirstExistingFile($fallbackDirs, $templatePath);
+            if ($resolved !== $copy['target']) {
+                $unresolved[] = $templatePath;
+            }
+        }
+
+        return $unresolved;
+    }
+
+    /**
      * Get the template input from the argument or an interactive prompt
      *
      * @param InputInterface $input
@@ -361,7 +478,7 @@ class OverrideCommand extends AbstractCommand
             return trim($templateArg);
         }
 
-        if (!$this->isInteractiveTerminal($output)) {
+        if (!$input->isInteractive() || !$this->isInteractiveTerminal($output)) {
             return null;
         }
 
@@ -427,15 +544,20 @@ class OverrideCommand extends AbstractCommand
      * @param string|null $themeOption
      * @param array<string,ThemeInterface> $frontendThemes
      * @param OutputInterface $output
+     * @param bool $allowPrompt
      * @return ThemeInterface|null
      */
-    private function resolveTheme(?string $themeOption, array $frontendThemes, OutputInterface $output): ?ThemeInterface
-    {
+    private function resolveTheme(
+        ?string $themeOption,
+        array $frontendThemes,
+        OutputInterface $output,
+        bool $allowPrompt,
+    ): ?ThemeInterface {
         if ($themeOption !== null && $themeOption !== '') {
             return $this->resolveThemeFromOption($themeOption, $frontendThemes, $output);
         }
 
-        if (!$this->isInteractiveTerminal($output)) {
+        if (!$allowPrompt || !$this->isInteractiveTerminal($output)) {
             $this->displayAvailableThemes($frontendThemes);
             return null;
         }

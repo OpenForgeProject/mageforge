@@ -114,6 +114,31 @@ class BuildCommandTest extends TestCase
         );
     }
 
+    public function testDryRunDoesNotInvokeBuilder(): void
+    {
+        $themePath = $this->createStub(ThemePath::class);
+        $themePath->method('getPath')->willReturn('/path/to/theme');
+        $builder = $this->createMock(BuilderInterface::class);
+        $builder->method('getName')->willReturn('tailwind');
+        $builder->expects($this->never())->method('build');
+        $builderPool = $this->createMock(BuilderPool::class);
+        $builderPool->expects($this->once())->method('getBuilder')->with('/path/to/theme')->willReturn($builder);
+        $command = $this->createCommand(themePath: $themePath, builderPool: $builderPool);
+
+        $tester = new CommandTester($command);
+        $exitCode = $tester->execute(
+            ['themeCodes' => ['Vendor/theme'], '--dry-run' => true],
+            ['verbosity' => OutputInterface::VERBOSITY_VERBOSE],
+        );
+
+        $this->assertSame(Command::SUCCESS, $exitCode);
+        $this->assertStringContainsString('DRY RUN MODE', $tester->getDisplay());
+        $this->assertStringContainsString('Would build 1 theme(s)', $tester->getDisplay());
+        $this->assertStringContainsString('1 theme(s) would be built', $tester->getDisplay());
+        $this->assertStringNotContainsString('Successfully built', $tester->getDisplay());
+        $this->assertStringNotContainsString('Built successfully', $tester->getDisplay());
+    }
+
     public function testWithParentsBuildsParentsBeforeChild(): void
     {
         $this->parentResolver->method('getBuildableParents')->willReturn(['Vendor/base', 'Vendor/video']);
@@ -248,6 +273,21 @@ class BuildCommandTest extends TestCase
         $this->assertStringContainsString('Usage: bin/magento mageforge:theme:build <theme-code>', $display);
         $this->assertStringNotContainsString('No themes selected.', $display);
         $this->assertStringNotContainsString('Interactive mode failed', $display);
+    }
+
+    public function testNoArgumentsWithNoInteractionFailsEvenWithDryRun(): void
+    {
+        $this->themeList->method('getAllThemes')->willReturn([
+            new FakeThemeWithTitle('Vendor/theme', 'Vendor Theme'),
+        ]);
+        $builderPool = $this->createMock(BuilderPool::class);
+        $builderPool->expects($this->never())->method('getBuilder');
+
+        $tester = new CommandTester($this->createCommand(builderPool: $builderPool));
+        $exitCode = $tester->execute(['--dry-run' => true], ['interactive' => false]);
+
+        $this->assertSame(Command::FAILURE, $exitCode);
+        $this->assertStringContainsString('No themes specified', $tester->getDisplay());
     }
 
     public function testResolvesVendorWildcardToAllVendorThemes(): void
