@@ -114,6 +114,28 @@ class BuildCommandTest extends TestCase
         );
     }
 
+    public function testDryRunDoesNotInvokeBuilder(): void
+    {
+        $themePath = $this->createStub(ThemePath::class);
+        $themePath->method('getPath')->willReturn('/path/to/theme');
+        $builder = $this->createMock(BuilderInterface::class);
+        $builder->method('getName')->willReturn('tailwind');
+        $builder->expects($this->never())->method('build');
+        $builderPool = $this->createMock(BuilderPool::class);
+        $builderPool->expects($this->once())->method('getBuilder')->with('/path/to/theme')->willReturn($builder);
+        $command = $this->createCommand(themePath: $themePath, builderPool: $builderPool);
+
+        $tester = new CommandTester($command);
+        $exitCode = $tester->execute(
+            ['themeCodes' => ['Vendor/theme'], '--dry-run' => true],
+            ['verbosity' => OutputInterface::VERBOSITY_VERBOSE],
+        );
+
+        $this->assertSame(Command::SUCCESS, $exitCode);
+        $this->assertStringContainsString('DRY RUN MODE', $tester->getDisplay());
+        $this->assertStringContainsString('Would build 1 theme(s)', $tester->getDisplay());
+    }
+
     public function testWithParentsBuildsParentsBeforeChild(): void
     {
         $this->parentResolver->method('getBuildableParents')->willReturn(['Vendor/base', 'Vendor/video']);

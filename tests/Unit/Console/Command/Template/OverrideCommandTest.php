@@ -111,10 +111,11 @@ class OverrideCommandTest extends TestCase
         $tester = new CommandTester($this->createCommand(templatePathParser: $templatePathParser));
         $exitCode = $tester->execute([]);
 
-        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
         $display = $tester->getDisplay();
         $this->assertStringContainsString('Usage: bin/magento mageforge:template:override', $display);
         $this->assertStringContainsString('Magento_Catalog::product/view/details.phtml', $display);
+        $this->assertStringContainsString('Missing template', $display);
     }
 
     public function testMissingThemeOptionListsThemesInNonInteractiveMode(): void
@@ -129,11 +130,12 @@ class OverrideCommandTest extends TestCase
         $tester = new CommandTester($this->createCommand(areaEmulator: $areaEmulator));
         $exitCode = $tester->execute(['template' => 'Magento_Catalog::product/view/details.phtml']);
 
-        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
         $display = $tester->getDisplay();
         $this->assertStringContainsString('No theme specified. Available frontend themes:', $display);
         $this->assertStringContainsString('Vendor/theme', $display);
         $this->assertStringContainsString('Vendor/other', $display);
+        $this->assertStringContainsString('Missing target theme', $display);
     }
 
     public function testUnknownThemeWithoutSuggestionsFails(): void

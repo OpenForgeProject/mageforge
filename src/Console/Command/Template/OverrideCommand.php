@@ -108,14 +108,20 @@ class OverrideCommand extends AbstractCommand
         $templateInput = $this->resolveTemplateInput($input, $output);
         if ($templateInput === null) {
             $this->displayUsage();
-            return Cli::RETURN_SUCCESS;
+            $this->io->error('Missing template. Pass it as the template argument.');
+            return Cli::RETURN_FAILURE;
         }
 
         /** @var string|null $themeOption */
         $themeOption = $input->getOption('theme');
         $theme = $this->resolveTheme($themeOption, $frontendThemes, $output);
         if ($theme === null) {
-            return $themeOption === null || $themeOption === '' ? Cli::RETURN_SUCCESS : Cli::RETURN_FAILURE;
+            if ($themeOption === null || $themeOption === '') {
+                $this->io->error('Missing target theme. Pass it with --theme=Vendor/theme.');
+                return Cli::RETURN_FAILURE;
+            }
+
+            return Cli::RETURN_FAILURE;
         }
 
         // Load the theme area's DI configuration so fallback plugins (e.g. Hyvä compat) apply

@@ -67,6 +67,12 @@ class BuildCommand extends AbstractCommand
             )
             ->setAliases(['frontend:build']);
         $this->addParentThemeOptions();
+        $this->addOption(
+            'dry-run',
+            null,
+            InputOption::VALUE_NONE,
+            'Show which themes would be built without changing anything',
+        );
         $this->addFormatOption();
     }
 
@@ -81,6 +87,11 @@ class BuildCommand extends AbstractCommand
     {
         /** @var array<string> $themeCodes */
         $themeCodes = $input->getArgument('themeCodes');
+        $dryRun = (bool) $input->getOption('dry-run');
+
+        if ($dryRun) {
+            $this->io->note('DRY RUN MODE: No themes will be built');
+        }
 
         // Allow wildcards using the AbstractCommand helper
         if (!empty($themeCodes)) {
@@ -169,7 +180,14 @@ class BuildCommand extends AbstractCommand
         }
 
         $validatedCodes = $this->expandWithParents($input, $output, $validatedCodes);
-        $result = $this->processBuildThemes($validatedCodes, $this->io, $output, $isVerbose, $invalidCodes);
+        $result = $this->processBuildThemes(
+            $validatedCodes,
+            $this->io,
+            $output,
+            $isVerbose,
+            $invalidCodes,
+            $dryRun,
+        );
 
         return $invalidCodes !== [] ? Command::FAILURE : $result;
     }
@@ -256,6 +274,7 @@ class BuildCommand extends AbstractCommand
         OutputInterface $output,
         bool $isVerbose,
         array $failedCodes = [],
+        bool $dryRun = false,
     ): int {
         $startTime = microtime(true);
         $successList = [];
@@ -263,10 +282,12 @@ class BuildCommand extends AbstractCommand
         $totalThemes = count($themeCodes);
 
         if ($isVerbose || $this->isJsonOutput()) {
-            $io->title(sprintf('Building %d theme(s)', $totalThemes));
+            $io->title($dryRun
+                ? sprintf('Would build %d theme(s)', $totalThemes)
+                : sprintf('Building %d theme(s)', $totalThemes));
 
             foreach ($themeCodes as $themeCode) {
-                if (!$this->processTheme($themeCode, $io, $output, $isVerbose, $successList)) {
+                if (!$this->processTheme($themeCode, $io, $output, $isVerbose, $successList, $dryRun)) {
                     $failedCount++;
                     $failedCodes[] = $themeCode;
                 }
@@ -289,25 +310,34 @@ class BuildCommand extends AbstractCommand
                 // Show which theme is currently being built (with validated/corrected name)
                 $themeNameCyan = sprintf('<fg=cyan>%s</>', $validatedTheme);
                 $spinner = new Spinner(sprintf(
-                    'Building %s (%d of %d) ...',
+                    '%s %s (%d of %d) ...',
+                    $dryRun ? 'Checking' : 'Building',
                     $themeNameCyan,
                     $currentTheme,
                     $totalThemes,
                 ));
                 $success = false;
 
-                $spinner->spin(function () use ($validatedTheme, $io, $output, $isVerbose, &$successList, &$success) {
-                    $success = $this->buildValidatedTheme($validatedTheme, $io, $output, $isVerbose, $successList);
+                $spinner->spin(function () use ($validatedTheme, $io, $output, $isVerbose, &$successList, &$success, $dryRun) {
+                    $success = $this->buildValidatedTheme(
+                        $validatedTheme,
+                        $io,
+                        $output,
+                        $isVerbose,
+                        $successList,
+                        $dryRun,
+                    );
                     return true;
                 });
 
                 if ($success) {
-                    // Show that the theme was successfully built
                     $io->writeln(sprintf(
-                        '   Building %s (%d of %d) ... <fg=green>done</>',
+                        '   %s %s (%d of %d) ... <fg=green>%s</>',
+                        $dryRun ? 'Would build' : 'Building',
                         $themeNameCyan,
                         $currentTheme,
                         $totalThemes,
+                        $dryRun ? 'ok' : 'done',
                     ));
                 } else {
                     $failedCount++;
@@ -327,6 +357,7 @@ class BuildCommand extends AbstractCommand
         if ($this->isJsonOutput()) {
             $this->writeJson([
                 'success' => $failedCodes === [],
+                'dry_run' => $dryRun,
                 'duration_seconds' => $this->roundSeconds($duration),
                 'built' => array_map(static fn(array $entry): array => [
                     'theme' => $entry['theme'],
@@ -394,6 +425,7 @@ class BuildCommand extends AbstractCommand
         OutputInterface $output,
         bool $isVerbose,
         array &$successList,
+        bool $dryRun = false,
     ): bool {
         $themePath = $this->themePath->getPath($themeCode);
 
@@ -410,10 +442,27 @@ class BuildCommand extends AbstractCommand
         }
 
         if ($isVerbose) {
-            $io->section(sprintf('Building theme %s using %s builder', $themeCode, $builder->getName()));
+            $io->section(sprintf(
+                '%s theme %s using %s builder',
+                $dryRun ? 'Would build' : 'Building',
+                $themeCode,
+                $builder->getName(),
+            ));
         }
 
-        // Build the theme
+        if ($dryRun) {
+            $hyvaVersion = $this->isHyvaTheme($themeCode, $builder)
+                ? $this->hyvaVersionDetector->getVersion()
+                : null;
+            $successList[] = [
+                'theme' => $themeCode,
+                'builder' => $builder->getName(),
+                'hyvaVersion' => $hyvaVersion,
+            ];
+            $io->text(sprintf('Would build %s using %s builder', $themeCode, $builder->getName()));
+            return true;
+        }
+
         if (!$builder->build($themeCode, $themePath, $io, $output, $isVerbose)) {
             $io->error("Failed to build theme $themeCode.");
             return false;
@@ -475,6 +524,7 @@ class BuildCommand extends AbstractCommand
         OutputInterface $output,
         bool $isVerbose,
         array &$successList,
+        bool $dryRun = false,
     ): bool {
         // Validate and correct theme
         $validatedTheme = $this->validateAndCorrectTheme($themeCode, $io, $output);
@@ -484,7 +534,7 @@ class BuildCommand extends AbstractCommand
         }
 
         // Build the validated theme
-        return $this->buildValidatedTheme($validatedTheme, $io, $output, $isVerbose, $successList);
+        return $this->buildValidatedTheme($validatedTheme, $io, $output, $isVerbose, $successList, $dryRun);
     }
 
     /**

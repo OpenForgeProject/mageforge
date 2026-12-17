@@ -132,6 +132,17 @@ class ObsoleteCommandTest extends TestCase
         $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
     }
 
+    public function testDeleteWithoutYesFailsInNonInteractiveMode(): void
+    {
+        $exitCode = $this->tester->execute(
+            ['--delete' => true],
+            ['interactive' => false],
+        );
+
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
+        $this->assertStringContainsString('--delete requires --yes', $this->tester->getDisplay());
+    }
+
     public function testFailsWhenAFileCouldNotBeDeleted(): void
     {
         $finding = new ObsoleteOverride(

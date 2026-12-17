@@ -110,6 +110,10 @@ class ObsoleteCommand extends AbstractCommand
         }
 
         $isInteractive = !$isJson && $input->isInteractive() && $this->isInteractiveTerminal($output);
+        if ($isDelete && !$isInteractive && !(bool) $input->getOption('yes')) {
+            $this->io->error('In non-interactive mode, --delete requires --yes.');
+            return Cli::RETURN_FAILURE;
+        }
 
         $themes = $this->resolveThemes($input, $output, $isInteractive);
         if ($themes === null) {
