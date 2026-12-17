@@ -277,6 +277,41 @@ class ObsoleteCommandTest extends TestCase
         $this->assertStringNotContainsString('Delete 1 override', $this->tester->getDisplay());
     }
 
+    public function testDeleteWithoutYesFailsWhenInputIsNotInteractive(): void
+    {
+        $this->scanner->expects($this->never())->method('scan');
+        $this->remover->expects($this->never())->method('remove');
+
+        $exitCode = $this->tester->execute(['--delete' => true], ['interactive' => false]);
+
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
+        $this->assertStringContainsString('Pass --yes to delete without asking.', $this->tester->getDisplay());
+    }
+
+    public function testDeleteWithoutYesFailsWhenNoTerminalIsAttachedEvenIfInputIsInteractive(): void
+    {
+        $this->isTerminal = false;
+        $this->scanner->expects($this->never())->method('scan');
+        $this->remover->expects($this->never())->method('remove');
+
+        $exitCode = $this->tester->execute(['--delete' => true], ['interactive' => true]);
+
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
+        $this->assertStringContainsString('Pass --yes to delete without asking.', $this->tester->getDisplay());
+    }
+
+    public function testDeletesWithYesWhenInputIsNotInteractive(): void
+    {
+        $this->scanner->method('scan')->willReturn([$this->finding('a', ObsoleteReason::IDENTICAL, true)]);
+        $this->remover->expects($this->once())->method('remove')->willReturn(true);
+        $this->cacheCleaner->method('clean')->willReturn(true);
+
+        $exitCode = $this->tester->execute(['--delete' => true, '--yes' => true], ['interactive' => false]);
+
+        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertStringContainsString('Deleted 1 override file(s).', $this->tester->getDisplay());
+    }
+
     public function testOffersOnlyOptionsNotAlreadyGivenAsFlags(): void
     {
         $this->scanner->expects($this->once())->method('scan')->with($this->anything(), true)->willReturn([]);

@@ -124,6 +124,22 @@ jobs:
           echo "CleanCommand with invalid name:"
           bin/magento mageforge:theme:clean Magent/lum --dry-run || echo "Expected failure - suggestions shown"
 
+      - name: Test Non-Interactive Mode
+        working-directory: magento2
+        run: |
+          echo "=== Non-Interactive Mode Tests ==="
+          echo "Build dry-run (builds nothing):"
+          bin/magento mageforge:theme:build Magento/luma --dry-run
+
+          echo "Dry-run as JSON:"
+          bin/magento mageforge:theme:build Magento/luma --dry-run --json
+
+          echo "Missing theme code must fail instead of prompting:"
+          if bin/magento mageforge:theme:build --no-interaction; then
+            echo "Expected a failure without theme codes"
+            exit 1
+          fi
+
       - name: Test Inspector Status
         working-directory: magento2
         run: |

@@ -83,6 +83,12 @@ class CleanCommand extends AbstractCommand
             $this->io->note('DRY RUN MODE: No files will be deleted');
         }
 
+        if ($this->isThemeSelectionMissing($input, $output)) {
+            $this->displayAvailableThemes($this->themeList->getAllThemes());
+
+            return $this->failMissingInput('Pass one or more theme codes or use --all to clean every theme.');
+        }
+
         $themeCodes = $this->resolveThemeCodes($input, $output);
 
         if ($themeCodes === null) {
@@ -123,10 +129,26 @@ class CleanCommand extends AbstractCommand
         }
 
         if (empty($themeCodes)) {
-            return $this->selectThemesInteractively($output);
+            return $this->selectThemesInteractively();
         }
 
         return $themeCodes;
+    }
+
+    /**
+     * Check whether no theme was selected and none can be asked for
+     *
+     * @param InputInterface $input
+     * @param OutputInterface $output
+     * @return bool
+     */
+    private function isThemeSelectionMissing(InputInterface $input, OutputInterface $output): bool
+    {
+        return (
+            $input->getArgument('themeCodes') === []
+            && !$input->getOption('all')
+            && !$this->isInteractiveTerminal($output)
+        );
     }
 
     /**
@@ -152,18 +174,12 @@ class CleanCommand extends AbstractCommand
     /**
      * Select themes interactively
      *
-     * @param OutputInterface $output
      * @return array<string>|null
      */
-    private function selectThemesInteractively(OutputInterface $output): ?array
+    private function selectThemesInteractively(): ?array
     {
         $themes = $this->themeList->getAllThemes();
         $options = array_values(array_map(static fn($theme) => $theme->getCode(), $themes));
-
-        if (!$this->isInteractiveTerminal($output)) {
-            $this->displayAvailableThemes($themes);
-            return null;
-        }
 
         return $this->promptForThemes($options, $themes);
     }

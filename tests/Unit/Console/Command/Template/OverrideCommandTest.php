@@ -102,7 +102,7 @@ class OverrideCommandTest extends TestCase
         $this->assertStringContainsString('No frontend themes found.', $tester->getDisplay());
     }
 
-    public function testMissingTemplateArgumentShowsUsageInNonInteractiveMode(): void
+    public function testMissingTemplateArgumentFailsWithUsageInNonInteractiveMode(): void
     {
         $this->themeList->method('getAllThemes')->willReturn([new FakeTheme('Vendor/theme')]);
         $templatePathParser = $this->createMock(TemplatePathParser::class);
@@ -111,13 +111,14 @@ class OverrideCommandTest extends TestCase
         $tester = new CommandTester($this->createCommand(templatePathParser: $templatePathParser));
         $exitCode = $tester->execute([]);
 
-        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
         $display = $tester->getDisplay();
         $this->assertStringContainsString('Usage: bin/magento mageforge:template:override', $display);
         $this->assertStringContainsString('Magento_Catalog::product/view/details.phtml', $display);
+        $this->assertStringContainsString('No template specified. Pass it as the argument', $display);
     }
 
-    public function testMissingThemeOptionListsThemesInNonInteractiveMode(): void
+    public function testMissingThemeOptionFailsAndListsThemesInNonInteractiveMode(): void
     {
         $this->themeList->method('getAllThemes')->willReturn([
             new FakeTheme('Vendor/theme'),
@@ -129,11 +130,12 @@ class OverrideCommandTest extends TestCase
         $tester = new CommandTester($this->createCommand(areaEmulator: $areaEmulator));
         $exitCode = $tester->execute(['template' => 'Magento_Catalog::product/view/details.phtml']);
 
-        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
         $display = $tester->getDisplay();
         $this->assertStringContainsString('No theme specified. Available frontend themes:', $display);
         $this->assertStringContainsString('Vendor/theme', $display);
         $this->assertStringContainsString('Vendor/other', $display);
+        $this->assertStringContainsString('Pass the target theme with --theme=Vendor/theme', $display);
     }
 
     public function testUnknownThemeWithoutSuggestionsFails(): void

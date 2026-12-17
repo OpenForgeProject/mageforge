@@ -49,6 +49,11 @@ abstract class AbstractCommand extends Command
     private bool $jsonWritten = false;
 
     /**
+     * @var bool Whether the input allows interaction (false with --no-interaction)
+     */
+    private bool $inputInteractive = true;
+
+    /**
      * @var OutputInterface Real standard output, kept separate from $io which logs to stderr in JSON mode
      */
     private OutputInterface $stdout;
@@ -91,6 +96,7 @@ abstract class AbstractCommand extends Command
     {
         $this->stdout = $output;
         $this->jsonWritten = false;
+        $this->inputInteractive = $input->isInteractive();
 
         $format = $this->resolveFormat($input);
         if ($format === null) {
@@ -111,6 +117,15 @@ abstract class AbstractCommand extends Command
         }
 
         $this->io = new SymfonyStyle($input, $output);
+
+        // Without a usable terminal (--no-interaction, JSON mode, pipes, CI) no question can be answered.
+        // Questions that are not guarded by isInteractiveTerminal() must fall back to their defaults, not block.
+        $isInteractiveTerminal = $this->isInteractiveTerminal($output);
+        if (!$isInteractiveTerminal) {
+            $input->setInteractive(false);
+        }
+        // Laravel Prompts keeps this flag in process-wide state, so it is set on every run
+        \Laravel\Prompts\Prompt::interactive($isInteractiveTerminal);
 
         try {
             $result = $this->executeCommand($input, $output);
@@ -184,6 +199,20 @@ abstract class AbstractCommand extends Command
     protected function roundSeconds(float $seconds): float
     {
         return round($seconds, 2);
+    }
+
+    /**
+     * Fail a run that lacks required input and cannot ask for it
+     *
+     * @param string $message What is missing, naming the argument or option to pass
+     * @return int
+     */
+    protected function failMissingInput(string $message): int
+    {
+        $this->io->error($message);
+        $this->writeJsonError($message);
+
+        return Cli::RETURN_FAILURE;
     }
 
     /**
@@ -458,6 +487,11 @@ abstract class AbstractCommand extends Command
     {
         // Prompts would corrupt the JSON document and cannot be answered by agents
         if ($this->jsonOutput) {
+            return false;
+        }
+
+        // --no-interaction (-n) disables every prompt
+        if (!$this->inputInteractive) {
             return false;
         }
 

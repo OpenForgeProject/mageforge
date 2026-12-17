@@ -172,6 +172,21 @@ class WatchCommandTest extends TestCase
         $this->assertStringContainsString('No suitable builder found for theme Vendor/theme.', $tester->getDisplay());
     }
 
+    public function testFailsWithoutThemeInNonInteractiveMode(): void
+    {
+        $builderPool = $this->createMock(BuilderPool::class);
+        $builderPool->expects($this->never())->method('getBuilder');
+
+        $tester = new CommandTester($this->createCommand(builderPool: $builderPool));
+        $exitCode = $tester->execute([]);
+
+        $this->assertSame(Command::FAILURE, $exitCode);
+        $this->assertStringContainsString(
+            'No theme specified. Pass a theme code as the argument or use --theme=Vendor/theme.',
+            (string) preg_replace('/\s+/', ' ', $tester->getDisplay()),
+        );
+    }
+
     public function testFailsForUnknownThemeWithoutSuggestions(): void
     {
         $this->themePath->method('getPath')->willReturn(null);
