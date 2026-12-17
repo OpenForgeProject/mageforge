@@ -458,7 +458,7 @@ class BuildCommand extends AbstractCommand
             return;
         }
 
-        $this->displayBuildSummary($io, $successList, $duration);
+        $this->displayBuildSummary($io, $successList, $duration, $dryRun);
     }
 
     /**
@@ -632,12 +632,34 @@ class BuildCommand extends AbstractCommand
      * @param array $successList
      * @phpstan-param array<int, BuildSuccessEntry> $successList
      * @param float $duration
+     * @param bool $dryRun
      */
-    private function displayBuildSummary(SymfonyStyle $io, array $successList, float $duration): void
-    {
+    private function displayBuildSummary(
+        SymfonyStyle $io,
+        array $successList,
+        float $duration,
+        bool $dryRun = false,
+    ): void {
         $io->newLine();
 
         $successCount = count($successList);
+
+        if ($dryRun) {
+            $io->success(sprintf(
+                'Dry run: %d theme(s) would be built. Nothing was built (checked in %.2f seconds).',
+                $successCount,
+                $duration,
+            ));
+            foreach ($successList as $entry) {
+                $io->writeln(sprintf(
+                    '<fg=cyan>%s</>: would be built using <fg=magenta>%s</> builder',
+                    $entry['theme'],
+                    $entry['builder'],
+                ));
+            }
+            $io->newLine();
+            return;
+        }
 
         if ($successCount > 0) {
             $io->success(sprintf(

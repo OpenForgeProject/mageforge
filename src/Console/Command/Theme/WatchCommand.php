@@ -71,7 +71,7 @@ class WatchCommand extends AbstractCommand
         }
 
         if (empty($themeCode)) {
-            if (!$this->isInteractiveTerminal($output)) {
+            if (!$input->isInteractive() || !$this->isInteractiveTerminal($output)) {
                 $this->io->error('No theme specified. Pass the theme code as an argument or with --theme.');
                 $this->io->writeln('Usage: bin/magento mageforge:theme:watch <theme-code>');
                 return self::FAILURE;

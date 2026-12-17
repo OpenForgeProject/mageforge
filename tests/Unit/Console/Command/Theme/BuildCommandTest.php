@@ -134,6 +134,9 @@ class BuildCommandTest extends TestCase
         $this->assertSame(Command::SUCCESS, $exitCode);
         $this->assertStringContainsString('DRY RUN MODE', $tester->getDisplay());
         $this->assertStringContainsString('Would build 1 theme(s)', $tester->getDisplay());
+        $this->assertStringContainsString('1 theme(s) would be built', $tester->getDisplay());
+        $this->assertStringNotContainsString('Successfully built', $tester->getDisplay());
+        $this->assertStringNotContainsString('Built successfully', $tester->getDisplay());
     }
 
     public function testWithParentsBuildsParentsBeforeChild(): void
