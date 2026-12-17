@@ -6,6 +6,18 @@ All notable changes to this project will be documented in this file.
 
 ## Latest Release
 
+## [0.34.0](https://github.com/OpenForgeProject/mageforge/compare/0.33.0...0.34.0) (2026-12-17)
+
+
+### Added
+
+* **toolbar:** make overlay panel resizable with persistent size ([#320](https://github.com/OpenForgeProject/mageforge/issues/320)) ([aedd013](https://github.com/OpenForgeProject/mageforge/commit/aedd013abe728de5125c6ac73c5c0adedfb31fc3))
+
+
+### Maintenance
+
+* bump actions/setup-node ([#322](https://github.com/OpenForgeProject/mageforge/issues/322)) ([a697483](https://github.com/OpenForgeProject/mageforge/commit/a69748326840cdfafd7038878106d2de013cec69))
+
 ## [0.33.0](https://github.com/OpenForgeProject/mageforge/compare/0.32.0...0.33.0) (2026-12-09)
 
 
