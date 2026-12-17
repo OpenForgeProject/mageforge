@@ -109,6 +109,10 @@ class ObsoleteCommand extends AbstractCommand
             return Cli::RETURN_FAILURE;
         }
 
+        if ($isDelete && !$input->getOption('yes') && !$input->isInteractive()) {
+            return $this->failMissingInput('--delete needs a confirmation. Pass --yes to delete without asking.');
+        }
+
         $isInteractive = !$isJson && $input->isInteractive() && $this->isInteractiveTerminal($output);
 
         $themes = $this->resolveThemes($input, $output, $isInteractive);

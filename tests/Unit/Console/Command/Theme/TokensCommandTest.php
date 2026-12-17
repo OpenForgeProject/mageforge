@@ -244,6 +244,21 @@ class TokensCommandTest extends TestCase
         );
     }
 
+    public function testFailsWithoutThemeInNonInteractiveMode(): void
+    {
+        $themePath = $this->createMock(ThemePath::class);
+        $themePath->expects($this->never())->method('getPath');
+
+        $tester = new CommandTester($this->createCommand(themePath: $themePath));
+        $exitCode = $tester->execute([]);
+
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
+        $this->assertStringContainsString(
+            'No theme specified. Pass a Hyvä theme code, e.g. Hyva/default.',
+            (string) preg_replace('/\s+/', ' ', $tester->getDisplay()),
+        );
+    }
+
     public function testFailsForUnknownThemeWithoutSuggestions(): void
     {
         $this->themePath->method('getPath')->willReturn(null);

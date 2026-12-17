@@ -86,13 +86,11 @@ class InfoCommand extends AbstractCommand
         $themeCode = $input->getArgument('themeCode');
 
         if ($themeCode === null) {
-            if ($this->isJsonOutput()) {
-                $this->writeJsonError('No theme specified. Pass a theme code, e.g. Magento/luma.');
-
-                return Cli::RETURN_FAILURE;
+            if (!$this->isInteractiveTerminal($output)) {
+                return $this->failWithoutThemeCode();
             }
 
-            $themeCode = $this->selectThemeInteractively($input, $output);
+            $themeCode = $this->selectThemeInteractively();
             if ($themeCode === null) {
                 return Cli::RETURN_SUCCESS;
             }
@@ -142,28 +140,45 @@ class InfoCommand extends AbstractCommand
     }
 
     /**
-     * Let the user pick a theme from a select menu.
+     * Get the codes of all installed themes.
      *
-     * @param InputInterface $input
-     * @param OutputInterface $output
-     * @return string|null
+     * @return string[]
      */
-    private function selectThemeInteractively(InputInterface $input, OutputInterface $output): ?string
+    private function getThemeCodes(): array
     {
-        $options = array_values(array_map(
+        return array_values(array_map(
             static fn(ThemeInterface $theme) => $theme->getCode(),
             $this->themeList->getAllThemes(),
         ));
+    }
+
+    /**
+     * Fail because no theme code was given, listing the installed themes for humans.
+     *
+     * @return int
+     */
+    private function failWithoutThemeCode(): int
+    {
+        if (!$this->isJsonOutput()) {
+            $this->io->warning('No theme specified. Available themes:');
+            $this->io->listing($this->getThemeCodes());
+            $this->io->info('Usage: bin/magento mageforge:theme:info <theme-code>');
+        }
+
+        return $this->failMissingInput('No theme specified. Pass a theme code, e.g. Magento/luma.');
+    }
+
+    /**
+     * Let the user pick a theme from a select menu.
+     *
+     * @return string|null
+     */
+    private function selectThemeInteractively(): ?string
+    {
+        $options = $this->getThemeCodes();
 
         if ($options === []) {
             $this->io->info('No themes found.');
-            return null;
-        }
-
-        if (!$input->isInteractive() || !$this->isInteractiveTerminal($output)) {
-            $this->io->warning('No theme specified. Available themes:');
-            $this->io->listing($options);
-            $this->io->info('Usage: bin/magento mageforge:theme:info <theme-code>');
             return null;
         }
 

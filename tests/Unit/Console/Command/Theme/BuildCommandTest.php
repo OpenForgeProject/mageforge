@@ -227,7 +227,7 @@ class BuildCommandTest extends TestCase
         );
     }
 
-    public function testNoArgumentsInNonInteractiveModeListsThemes(): void
+    public function testNoArgumentsInNonInteractiveModeFailsAndListsThemes(): void
     {
         $this->themeList->method('getAllThemes')->willReturn([
             new FakeThemeWithTitle('Vendor/theme', 'Vendor Theme'),
@@ -239,13 +239,14 @@ class BuildCommandTest extends TestCase
         $tester = new CommandTester($command);
         $exitCode = $tester->execute([]);
 
-        $this->assertSame(Command::SUCCESS, $exitCode);
+        $this->assertSame(Command::FAILURE, $exitCode);
         $display = $tester->getDisplay();
         $this->assertStringContainsString('Theme Code', $display);
         $this->assertStringContainsString('Title', $display);
         $this->assertStringContainsString('Vendor/theme', $display);
         $this->assertStringContainsString('Vendor Theme', $display);
         $this->assertStringContainsString('Usage: bin/magento mageforge:theme:build <theme-code>', $display);
+        $this->assertStringContainsString('No themes specified. Pass one or more theme codes', $display);
         $this->assertStringNotContainsString('No themes selected.', $display);
         $this->assertStringNotContainsString('Interactive mode failed', $display);
     }
@@ -411,6 +412,100 @@ class BuildCommandTest extends TestCase
         $this->assertSame(Command::FAILURE, $exitCode);
         $this->assertSame(
             ['error' => 'No valid themes found: Vendor/missing'],
+            json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR),
+        );
+    }
+
+    public function testDryRunReportsPlanWithoutBuilding(): void
+    {
+        $this->themePath->method('getPath')->willReturn('/path/to/theme');
+        $builder = $this->createMock(BuilderInterface::class);
+        $builder->method('getName')->willReturn('tailwind');
+        $builder->expects($this->never())->method('build');
+        $this->builderPool->method('getBuilder')->willReturn($builder);
+
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['themeCodes' => ['Vendor/theme'], '--dry-run' => true]);
+
+        $this->assertSame(Command::SUCCESS, $exitCode);
+        $display = (string) preg_replace('/\s+/', ' ', $tester->getDisplay());
+        $this->assertStringContainsString('DRY RUN MODE: No themes will be built', $display);
+        $this->assertStringContainsString('| Vendor/theme | tailwind | /path/to/theme |', $display);
+        $this->assertStringContainsString('Dry run: 1 theme(s) would be built. Nothing was built.', $display);
+        $this->assertStringNotContainsString('Successfully built', $display);
+    }
+
+    public function testDryRunWithParentsPlansParentsBeforeChild(): void
+    {
+        $this->parentResolver->method('getBuildableParents')->willReturn(['Vendor/base']);
+        $this->themePath->method('getPath')->willReturnCallback(static fn(string $code): string => '/p/' . $code);
+        $builder = $this->createMock(BuilderInterface::class);
+        $builder->method('getName')->willReturn('tailwind');
+        $builder->expects($this->never())->method('build');
+        $this->builderPool->method('getBuilder')->willReturn($builder);
+
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute([
+            'themeCodes' => ['Vendor/child'],
+            '--with-parents' => true,
+            '--dry-run' => true,
+            '--format' => 'json',
+        ]);
+
+        $this->assertSame(Command::SUCCESS, $exitCode);
+        /** @var array{would_build: array<int, array{theme: string}>} $json */
+        $json = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(['Vendor/base', 'Vendor/child'], array_column($json['would_build'], 'theme'));
+    }
+
+    public function testDryRunJsonOutputDescribesThePlan(): void
+    {
+        $this->themePath->method('getPath')->willReturn('/path/to/theme');
+        $builder = $this->createMock(BuilderInterface::class);
+        $builder->method('getName')->willReturn('tailwind');
+        $builder->expects($this->never())->method('build');
+        $this->builderPool->method('getBuilder')->willReturn($builder);
+
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['themeCodes' => ['Vendor/theme'], '--dry-run' => true, '--json' => true]);
+
+        $this->assertSame(Command::SUCCESS, $exitCode);
+        $this->assertSame(
+            [
+                'success' => true,
+                'dry_run' => true,
+                'would_build' => [['theme' => 'Vendor/theme', 'builder' => 'tailwind', 'path' => '/path/to/theme']],
+                'failed' => [],
+            ],
+            json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR),
+        );
+    }
+
+    public function testDryRunFailsWhenNoBuilderIsFound(): void
+    {
+        $this->themePath->method('getPath')->willReturn('/path/to/theme');
+        $this->builderPool->method('getBuilder')->willReturn(null);
+
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['themeCodes' => ['Vendor/theme'], '--dry-run' => true, '--json' => true]);
+
+        $this->assertSame(Command::FAILURE, $exitCode);
+        $this->assertSame(
+            ['success' => false, 'dry_run' => true, 'would_build' => [], 'failed' => ['Vendor/theme']],
+            json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR),
+        );
+    }
+
+    public function testDryRunJsonOutputIsEmptyPlanWhenWildcardMatchesNothing(): void
+    {
+        $this->themeList->method('getAllThemes')->willReturn([]);
+
+        $tester = new CommandTester($this->command);
+        $exitCode = $tester->execute(['themeCodes' => ['Missing/*'], '--dry-run' => true, '--json' => true]);
+
+        $this->assertSame(Command::SUCCESS, $exitCode);
+        $this->assertSame(
+            ['success' => true, 'dry_run' => true, 'would_build' => [], 'failed' => []],
             json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR),
         );
     }

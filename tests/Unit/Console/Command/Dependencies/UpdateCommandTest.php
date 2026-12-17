@@ -159,7 +159,7 @@ class UpdateCommandTest extends TestCase
         $this->assertStringContainsString('Failed to process 1 theme(s): Vendor/unknown', $display);
     }
 
-    public function testListsAvailableThemesWhenNoThemeGivenNonInteractively(): void
+    public function testNoThemeGivenNonInteractivelyFailsAndListsThemes(): void
     {
         $theme = new FakeThemeWithTitle('Vendor/theme', 'Vendor Theme');
         $this->themeList->method('getAllThemes')->willReturn([$theme]);
@@ -169,11 +169,12 @@ class UpdateCommandTest extends TestCase
         $tester = new CommandTester($this->createCommand(dependencyUpdater: $dependencyUpdater));
         $exitCode = $tester->execute([]);
 
-        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
         $display = $tester->getDisplay();
         $this->assertStringContainsString('No theme specified. Available themes:', $display);
         $this->assertStringContainsString('Vendor/theme', $display);
         $this->assertStringContainsString('mageforge:dependencies:update <theme-code>', $display);
+        $this->assertStringContainsString('No themes specified. Pass one or more theme codes', $display);
     }
 
     public function testContinuesWithRemainingThemesWhenOneFails(): void

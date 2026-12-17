@@ -40,12 +40,34 @@ Top-level structure per command:
 
 - `theme:list` — array of `{code, title, area, path}`.
 - `theme:info` — object with the theme details (same keys as the table view).
-- `theme:build` — `{success, duration_seconds, built: [{theme, builder, hyva_version}], failed: [codes]}`.
+- `theme:build` — `{success, duration_seconds, built: [{theme, builder, hyva_version}], failed: [codes]}`. With `--dry-run`: `{success, dry_run, would_build: [{theme, builder, path}], failed: [codes]}`.
 - `template:obsolete` — array of `{theme, template, file, reason, details, safe_to_delete}`.
 - `dependencies:update` — `{dry_run, duration_seconds, updated, skipped, failed}`.
 - `hyva:compatibility:check` — `{summary, modules: [{name, version, status, hyva_aware, files}], tailwind4}`; `tailwind4` is `null` when the readiness check did not run.
 - `system:version` — `{module_version, latest_version, update_available}`; unknown values are `null`.
 - `system:check` — `{php, composer, node, npm, git, database, xdebug, redis, search_engine, os, disk_space, magento, php_extensions}`.
+
+---
+
+## Non-interactive use
+
+Every command runs without prompts, so it is safe in CI, scripts and for AI agents.
+
+- Prompts are skipped with `--no-interaction` (`-n`), with `--format=json`, without a terminal and in CI environments.
+- Missing required input fails at once with a message naming the argument or option to pass (for example `--theme=Vendor/theme` or `--all`), instead of waiting for an answer.
+- `theme:inspector` without an action shows the status, and `template:obsolete` without theme codes checks all frontend themes outside `vendor/`.
+- `template:obsolete --delete` needs `--yes` when it cannot ask for confirmation.
+- `--dry-run` reports what would happen and changes nothing. It is available for `theme:build`, `theme:clean`, `template:override` and `dependencies:update`.
+
+| Exit code | Meaning                                                                                                   |
+| --------- | --------------------------------------------------------------------------------------------------------- |
+| `0`       | Success                                                                                                   |
+| `1`       | Failure: missing or invalid input, a failed build or update, or an error (`--fail-on-found` findings too) |
+
+```bash
+bin/magento mageforge:theme:build Magento/luma --dry-run --json
+bin/magento mageforge:theme:clean --all --dry-run --no-interaction
+```
 
 ---
 
@@ -67,7 +89,7 @@ bin/magento frontend:list
 
 ### `mageforge:theme:info`
 
-Shows details about a theme: area, path, Composer package and version, parent chain, detected builder, Node.js version, Tailwind CSS version (required vs. installed), `node_modules` status, override counts (templates, layouts, requirejs-config, web assets), deployed static locales and, for Hyvä themes, the Hyvä version, Tailwind config file and extensions from `hyva-themes.json`. Without an argument, a select menu is shown.
+Shows details about a theme: area, path, Composer package and version, parent chain, detected builder, Node.js version, Tailwind CSS version (required vs. installed), `node_modules` status, override counts (templates, layouts, requirejs-config, web assets), deployed static locales and, for Hyvä themes, the Hyvä version, Tailwind config file and extensions from `hyva-themes.json`. Without an argument, a select menu is shown (an error without a terminal or with `--no-interaction`).
 
 ```bash
 bin/magento mageforge:theme:info [<theme-code>]
@@ -91,10 +113,11 @@ bin/magento frontend:build Magento/luma Magento/blank
 
 - `--with-parents` — Build all parent themes first, without asking.
 - `--no-parents` — Never build parent themes (default in non-interactive environments).
+- `--dry-run` — Show which themes would be built and with which builder, without building anything.
 
 **Behavior:**
 
-- If no theme codes are provided, an interactive prompt lets you select themes.
+- If no theme codes are provided, an interactive prompt lets you select themes. Without a terminal or with `--no-interaction` the command fails and lists the available themes.
 - For each theme, the appropriate builder is determined automatically (Hyvä, TailwindCSS, Magento Standard, etc.).
 - If a selected theme has parent themes (e.g. a child of `Vendor/base`), you are asked whether to build them first, topmost ancestor first. Only parents with a builder are offered; vendor (Composer) themes are skipped.
 - Displays a summary of built themes and execution time (including the installed Hyvä version for Hyvä themes).
@@ -112,7 +135,7 @@ bin/magento frontend:watch Magento/luma
 
 **Arguments:**
 
-- `themeCode` — Optional. Theme to watch in format `Vendor/theme`. If omitted, an interactive prompt appears.
+- `themeCode` — Optional. Theme to watch in format `Vendor/theme`. If omitted, an interactive prompt appears (an error without a terminal or with `--no-interaction`).
 
 **Options:**
 
@@ -141,7 +164,7 @@ bin/magento mageforge:theme:clean --dry-run
 
 **Arguments:**
 
-- `themeCodes` — Optional. One or more theme codes to clean.
+- `themeCodes` — Optional. One or more theme codes to clean. If omitted (and without `--all`), an interactive prompt appears (an error without a terminal or with `--no-interaction`).
 
 **Options:**
 
@@ -205,7 +228,7 @@ bin/magento mageforge:template:override vendor/magento/module-catalog/view/front
 
 **Options:**
 
-- `-t, --theme=VALUE` — Target theme code (format: `Vendor/theme`). If omitted, an interactive prompt appears.
+- `-t, --theme=VALUE` — Target theme code (format: `Vendor/theme`). If omitted, an interactive prompt appears (an error without a terminal or with `--no-interaction`).
 - `--dry-run` — Show source, target, and the full fallback search order without copying.
 - `-f, --force` — Replace an existing override with the next file in the fallback chain
   (useful to reset an override to the original template).
@@ -252,7 +275,7 @@ bin/magento mageforge:template:obsolete --format=json --fail-on-found
 
 - `--deep` — Also list templates without a found reference (slower, heuristic, may include templates that are still used).
 - `--delete` — Delete the overrides marked as safe (asks for confirmation) and clean the caches.
-- `-y, --yes` — Delete without confirmation.
+- `-y, --yes` — Delete without confirmation (required for `--delete` when no confirmation can be asked, e.g. with `--no-interaction`).
 - `--format=VALUE` — `table` (default) or `json`.
 - `--fail-on-found` — Exit with a failure code if obsolete overrides exist (for CI).
 
@@ -292,7 +315,7 @@ bin/magento mageforge:dependencies:update Vendor/theme --latest
 
 **Arguments:**
 
-- `themeCodes` — One or more theme codes in format `Vendor/theme`. Accepts wildcards like `Vendor/*`. If omitted, an interactive prompt lets you select themes.
+- `themeCodes` — One or more theme codes in format `Vendor/theme`. Accepts wildcards like `Vendor/*`. If omitted, an interactive prompt lets you select themes (an error without a terminal or with `--no-interaction`).
 
 **Options:**
 
@@ -325,7 +348,7 @@ bin/magento hyva:tokens Hyva/default
 
 **Arguments:**
 
-- `themeCode` — Optional. Theme code in format `Vendor/theme`. If omitted, an interactive prompt appears.
+- `themeCode` — Optional. Theme code in format `Vendor/theme`. If omitted, an interactive prompt appears (an error without a terminal or with `--no-interaction`).
 
 **Output:** Creates a `generated/hyva-tokens.css` file from the design tokens configuration.
 

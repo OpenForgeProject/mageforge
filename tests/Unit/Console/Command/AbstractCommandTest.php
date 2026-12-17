@@ -121,6 +121,18 @@ class AbstractCommandTest extends TestCase
         $this->assertFalse($this->command->callIsInteractiveTerminal($output));
     }
 
+    public function testNoInteractionIsNeverInteractive(): void
+    {
+        $output = $this->createStub(OutputInterface::class);
+        $output->method('isDecorated')->willReturn(true);
+        $this->command->setRealTtyAvailable(true);
+        $this->assertTrue($this->command->callIsInteractiveTerminal($output));
+
+        (new CommandTester($this->command))->execute([], ['interactive' => false]);
+
+        $this->assertFalse($this->command->callIsInteractiveTerminal($output));
+    }
+
     public function testRoundSecondsRoundsToTwoDecimals(): void
     {
         $this->assertSame(1.23, $this->command->callRoundSeconds(1.23456));

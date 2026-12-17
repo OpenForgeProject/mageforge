@@ -191,7 +191,7 @@ class CleanCommandTest extends TestCase
         $this->assertStringNotContainsString('No files were cleaned.', $display, 'Command must exit early');
     }
 
-    public function testNoArgumentsInNonInteractiveModeListsThemes(): void
+    public function testNoArgumentsInNonInteractiveModeFailsAndListsThemes(): void
     {
         $this->themeList->method('getAllThemes')->willReturn([
             new FakeThemeWithTitle('Vendor/theme', 'Vendor Theme'),
@@ -203,7 +203,7 @@ class CleanCommandTest extends TestCase
         $tester = new CommandTester($command);
         $exitCode = $tester->execute([]);
 
-        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
         $display = $tester->getDisplay();
         $this->assertStringContainsString('No theme specified. Available themes:', $display);
         $this->assertStringContainsString('Vendor/theme', $display);
@@ -211,6 +211,7 @@ class CleanCommandTest extends TestCase
         $this->assertStringContainsString('Usage: bin/magento mageforge:theme:clean <theme-code>', $display);
         $this->assertStringContainsString('bin/magento mageforge:theme:clean --all', $display);
         $this->assertStringContainsString('Example: bin/magento mageforge:theme:clean Magento/luma', $display);
+        $this->assertStringContainsString('use --all to clean every theme', $display);
     }
 
     public function testUnknownThemeWithoutSuggestionsCountsAsFailed(): void

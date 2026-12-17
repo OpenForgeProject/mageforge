@@ -71,6 +71,12 @@ class WatchCommand extends AbstractCommand
         }
 
         if (empty($themeCode)) {
+            if (!$this->isInteractiveTerminal($output)) {
+                return $this->failMissingInput(
+                    'No theme specified. Pass a theme code as the argument or use --theme=Vendor/theme.',
+                );
+            }
+
             $themes = $this->themeList->getAllThemes();
             $options = [];
             foreach ($themes as $theme) {

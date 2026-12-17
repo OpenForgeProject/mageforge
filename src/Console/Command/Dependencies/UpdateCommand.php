@@ -79,11 +79,17 @@ class UpdateCommand extends AbstractCommand
             $this->io->note('DRY RUN MODE: No dependencies will be changed');
         }
 
-        $themeCodes = $this->resolveThemeCodes($input, $output);
+        if ($input->getArgument('themeCodes') === [] && !$this->isInteractiveTerminal($output)) {
+            $this->displayAvailableThemes($this->themeList->getAllThemes());
+
+            return $this->failMissingInput('No themes specified. Pass one or more theme codes, e.g. Magento/luma.');
+        }
+
+        $themeCodes = $this->resolveThemeCodes($input);
 
         if ($themeCodes === null) {
             if ($this->isJsonOutput()) {
-                return $this->writeEmptyJsonResult($input, $dryRun);
+                $this->writeEmptyJsonResult($dryRun);
             }
 
             return Cli::RETURN_SUCCESS;
@@ -114,22 +120,13 @@ class UpdateCommand extends AbstractCommand
     }
 
     /**
-     * Write the JSON result for runs that selected no themes
+     * Write the JSON result for wildcards that matched no themes, which is a successful no-op
      *
-     * Wildcards that matched nothing are a successful no-op; omitting the theme codes is an error.
-     *
-     * @param InputInterface $input
      * @param bool $dryRun
-     * @return int
+     * @return void
      */
-    private function writeEmptyJsonResult(InputInterface $input, bool $dryRun): int
+    private function writeEmptyJsonResult(bool $dryRun): void
     {
-        if ($input->getArgument('themeCodes') === []) {
-            $this->writeJsonError('No themes specified. Pass one or more theme codes, e.g. Magento/luma.');
-
-            return Cli::RETURN_FAILURE;
-        }
-
         $this->writeJson([
             'dry_run' => $dryRun,
             'duration_seconds' => 0.0,
@@ -137,18 +134,15 @@ class UpdateCommand extends AbstractCommand
             'skipped' => [],
             'failed' => [],
         ]);
-
-        return Cli::RETURN_SUCCESS;
     }
 
     /**
      * Resolve which themes to update based on input
      *
      * @param InputInterface $input
-     * @param OutputInterface $output
      * @return array<string>|null Array of theme codes or null to exit
      */
-    private function resolveThemeCodes(InputInterface $input, OutputInterface $output): ?array
+    private function resolveThemeCodes(InputInterface $input): ?array
     {
         /** @var array<string> $themeCodes */
         $themeCodes = $input->getArgument('themeCodes');
@@ -164,24 +158,18 @@ class UpdateCommand extends AbstractCommand
             return $themeCodes;
         }
 
-        return $this->selectThemesInteractively($output);
+        return $this->selectThemesInteractively();
     }
 
     /**
      * Select themes interactively
      *
-     * @param OutputInterface $output
      * @return array<string>|null
      */
-    private function selectThemesInteractively(OutputInterface $output): ?array
+    private function selectThemesInteractively(): ?array
     {
         $themes = $this->themeList->getAllThemes();
         $options = array_values(array_map(static fn($theme) => $theme->getCode(), $themes));
-
-        if (!$this->isInteractiveTerminal($output)) {
-            $this->displayAvailableThemes($themes);
-            return null;
-        }
 
         return $this->promptForThemes($options, $themes);
     }

@@ -69,6 +69,10 @@ class TokensCommand extends AbstractCommand
     protected function executeCommand(InputInterface $input, OutputInterface $output): int
     {
         $arg = $input->getArgument('themeCode');
+        if (empty($arg) && !$this->isInteractiveTerminal($output)) {
+            return $this->failMissingInput('No theme specified. Pass a Hyvä theme code, e.g. Hyva/default.');
+        }
+
         $themeCode = $this->selectTheme(is_string($arg) ? $arg : null);
         if ($themeCode === null) {
             return Cli::RETURN_FAILURE;

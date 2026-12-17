@@ -18,6 +18,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Helper\Table;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
@@ -25,6 +26,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  * Command for building Magento themes
  *
  * @phpstan-type BuildSuccessEntry array{theme: string, builder: string, hyvaVersion: ?string}
+ * @phpstan-type BuildPlanEntry array{theme: string, builder: string, path: string}
  */
 class BuildCommand extends AbstractCommand
 {
@@ -65,6 +67,12 @@ class BuildCommand extends AbstractCommand
                 InputArgument::IS_ARRAY,
                 'Theme codes to build (format: Vendor/theme, Vendor, ...)',
             )
+            ->addOption(
+                'dry-run',
+                null,
+                InputOption::VALUE_NONE,
+                'Show which themes would be built and with which builder, without building anything',
+            )
             ->setAliases(['frontend:build']);
         $this->addParentThemeOptions();
         $this->addFormatOption();
@@ -81,6 +89,11 @@ class BuildCommand extends AbstractCommand
     {
         /** @var array<string> $themeCodes */
         $themeCodes = $input->getArgument('themeCodes');
+        $dryRun = (bool) $input->getOption('dry-run');
+
+        if ($dryRun) {
+            $this->io->note('DRY RUN MODE: No themes will be built');
+        }
 
         // Allow wildcards using the AbstractCommand helper
         if (!empty($themeCodes)) {
@@ -89,7 +102,11 @@ class BuildCommand extends AbstractCommand
             // If wildcards matched nothing and no other explicit themes remain
             if (empty($themeCodes)) {
                 if ($this->isJsonOutput()) {
-                    $this->writeJson(['success' => true, 'duration_seconds' => 0.0, 'built' => [], 'failed' => []]);
+                    $this->writeJson(
+                        $dryRun
+                            ? $this->buildDryRunResult([], [])
+                            : ['success' => true, 'duration_seconds' => 0.0, 'built' => [], 'failed' => []],
+                    );
                 }
 
                 return Command::SUCCESS;
@@ -102,16 +119,9 @@ class BuildCommand extends AbstractCommand
             $themes = $this->themeList->getAllThemes();
             $options = array_values(array_map(static fn($theme) => $theme->getCode(), $themes));
 
-            // Check if we're in an interactive terminal environment
-            if ($this->isJsonOutput()) {
-                $this->writeJsonError('No themes specified. Pass one or more theme codes, e.g. Magento/luma.');
-                return Command::FAILURE;
-            }
-
             if (!$this->isInteractiveTerminal($output)) {
-                // Fallback for non-interactive environments
                 $this->displayAvailableThemes($this->io);
-                return Command::SUCCESS;
+                return $this->failMissingInput('No themes specified. Pass one or more theme codes, e.g. Magento/luma.');
             }
 
             // Set environment variables for Laravel Prompts
@@ -169,9 +179,87 @@ class BuildCommand extends AbstractCommand
         }
 
         $validatedCodes = $this->expandWithParents($input, $output, $validatedCodes);
+
+        if ($dryRun) {
+            return $this->planBuildThemes($validatedCodes, $invalidCodes);
+        }
+
         $result = $this->processBuildThemes($validatedCodes, $this->io, $output, $isVerbose, $invalidCodes);
 
         return $invalidCodes !== [] ? Command::FAILURE : $result;
+    }
+
+    /**
+     * Report which themes would be built and with which builder, without running any builder.
+     *
+     * @param array<string> $themeCodes
+     * @param array<string> $failedCodes Theme codes that were already rejected as invalid
+     * @return int
+     */
+    private function planBuildThemes(array $themeCodes, array $failedCodes): int
+    {
+        $plan = [];
+        foreach ($themeCodes as $themeCode) {
+            $themePath = $this->themePath->getPath($themeCode);
+            $builder = $themePath === null ? null : $this->builderPool->getBuilder($themePath);
+
+            if ($themePath === null || $builder === null) {
+                $this->io->error("No suitable builder found for theme $themeCode.");
+                $failedCodes[] = $themeCode;
+                continue;
+            }
+
+            $plan[] = ['theme' => $themeCode, 'builder' => $builder->getName(), 'path' => $themePath];
+        }
+
+        if ($this->isJsonOutput()) {
+            $this->writeJson($this->buildDryRunResult($plan, $failedCodes));
+        } else {
+            $this->displayBuildPlan($plan);
+        }
+
+        return $failedCodes === [] ? Command::SUCCESS : Command::FAILURE;
+    }
+
+    /**
+     * Build the JSON document of a dry run.
+     *
+     * @param array $plan
+     * @phpstan-param array<int, BuildPlanEntry> $plan
+     * @param array<string> $failedCodes
+     * @return array<string, mixed>
+     */
+    private function buildDryRunResult(array $plan, array $failedCodes): array
+    {
+        return [
+            'success' => $failedCodes === [],
+            'dry_run' => true,
+            'would_build' => $plan,
+            'failed' => $failedCodes,
+        ];
+    }
+
+    /**
+     * Display the themes a dry run would build.
+     *
+     * @param array $plan
+     * @phpstan-param array<int, BuildPlanEntry> $plan
+     * @return void
+     */
+    private function displayBuildPlan(array $plan): void
+    {
+        if ($plan === []) {
+            return;
+        }
+
+        $table = new Table($this->io);
+        $table->setHeaders(['Theme', 'Builder', 'Path']);
+        foreach ($plan as $entry) {
+            $table->addRow([$entry['theme'], $entry['builder'], $entry['path']]);
+        }
+        $table->render();
+
+        $this->io->success(sprintf('Dry run: %d theme(s) would be built. Nothing was built.', count($plan)));
     }
 
     /**

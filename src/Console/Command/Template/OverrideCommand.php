@@ -108,14 +108,19 @@ class OverrideCommand extends AbstractCommand
         $templateInput = $this->resolveTemplateInput($input, $output);
         if ($templateInput === null) {
             $this->displayUsage();
-            return Cli::RETURN_SUCCESS;
+
+            return $this->isInteractiveTerminal($output)
+                ? Cli::RETURN_SUCCESS
+                : $this->failMissingInput(
+                    'No template specified. Pass it as the argument, e.g. Magento_Catalog::product/view/details.phtml.',
+                );
         }
 
         /** @var string|null $themeOption */
         $themeOption = $input->getOption('theme');
         $theme = $this->resolveTheme($themeOption, $frontendThemes, $output);
         if ($theme === null) {
-            return $themeOption === null || $themeOption === '' ? Cli::RETURN_SUCCESS : Cli::RETURN_FAILURE;
+            return $this->exitWithoutTheme($themeOption, $output);
         }
 
         // Load the theme area's DI configuration so fallback plugins (e.g. Hyvä compat) apply
@@ -344,6 +349,27 @@ class OverrideCommand extends AbstractCommand
 
         $this->io->success(sprintf('%d file(s) copied to %s', count($copies), $this->toRelativePath($targetBase)));
         return Cli::RETURN_SUCCESS;
+    }
+
+    /**
+     * Get the exit code for a run that did not end up with a target theme
+     *
+     * A cancelled interactive selection is not an error; a missing --theme option in a
+     * non-interactive run and an invalid theme are.
+     *
+     * @param string|null $themeOption
+     * @param OutputInterface $output
+     * @return int
+     */
+    private function exitWithoutTheme(?string $themeOption, OutputInterface $output): int
+    {
+        if ($themeOption !== null && $themeOption !== '') {
+            return Cli::RETURN_FAILURE;
+        }
+
+        return $this->isInteractiveTerminal($output)
+            ? Cli::RETURN_SUCCESS
+            : $this->failMissingInput('No theme specified. Pass the target theme with --theme=Vendor/theme.');
     }
 
     /**
