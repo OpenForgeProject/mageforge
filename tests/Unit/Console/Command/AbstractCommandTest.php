@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenForgeProject\MageForge\Test\Unit\Console\Command;
 
+use Laravel\Prompts\Prompt;
 use Magento\Framework\Console\Cli;
 use Magento\Framework\View\Design\ThemeInterface;
 use OpenForgeProject\MageForge\Console\Command\AbstractCommand;
@@ -131,6 +132,22 @@ class AbstractCommandTest extends TestCase
         (new CommandTester($this->command))->execute([], ['interactive' => false]);
 
         $this->assertFalse($this->command->callIsInteractiveTerminal($output));
+    }
+
+    public function testPromptInteractivityIsSetOnEveryRun(): void
+    {
+        $interactive = new \ReflectionProperty(Prompt::class, 'interactive');
+        $this->command->setRealTtyAvailable(true);
+        $tester = new CommandTester($this->command);
+
+        $tester->execute(['--format' => 'json']);
+        $this->assertFalse($interactive->getValue(), 'JSON mode disables prompts');
+
+        $tester->execute([], ['decorated' => true, 'interactive' => true]);
+        $this->assertTrue($interactive->getValue(), 'A later interactive run must not inherit the disabled state');
+
+        $tester->execute([], ['decorated' => true, 'interactive' => false]);
+        $this->assertFalse($interactive->getValue(), '--no-interaction disables prompts');
     }
 
     public function testRoundSecondsRoundsToTwoDecimals(): void

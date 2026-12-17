@@ -120,10 +120,12 @@ abstract class AbstractCommand extends Command
 
         // Without a usable terminal (--no-interaction, JSON mode, pipes, CI) no question can be answered.
         // Questions that are not guarded by isInteractiveTerminal() must fall back to their defaults, not block.
-        if (!$this->isInteractiveTerminal($output)) {
+        $isInteractiveTerminal = $this->isInteractiveTerminal($output);
+        if (!$isInteractiveTerminal) {
             $input->setInteractive(false);
-            \Laravel\Prompts\Prompt::interactive(false);
         }
+        // Laravel Prompts keeps this flag in process-wide state, so it is set on every run
+        \Laravel\Prompts\Prompt::interactive($isInteractiveTerminal);
 
         try {
             $result = $this->executeCommand($input, $output);
